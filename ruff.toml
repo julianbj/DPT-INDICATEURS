@@ -1,0 +1,17 @@
+# Règles ruff du projet. Ce fichier est à toi : `copier update` ne l'écrase pas.
+# Les règles sont listées explicitement, pour qu'une nouvelle version de ruff n'en ajoute pas à ton insu.
+target-version = "py315"
+extend-exclude = ["scripts/enf.py", "scripts/synthese.py"]   # fournis par le cadre
+
+[lint]
+select = [
+  "E", "W",        # style (pycodestyle)
+  "F",             # erreurs (pyflakes) : imports et variables inutilisés, noms indéfinis
+  "I",             # ordre des imports
+  "B",             # pièges courants (bugbear)
+  "UP",            # syntaxe moderne pour la version de Python du projet
+  "SIM",           # simplifications
+  "BLE",           # `except Exception` qui attrape tout
+  "S110", "S112",  # exception avalée par `pass` ou `continue`
+]
+ignore = ["E501"]  # longueur de ligne : laissée au formateur

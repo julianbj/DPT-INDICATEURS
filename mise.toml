@@ -1,0 +1,81 @@
+# Point d'entrée unique du projet : toi, Claude Code et la CI utilisez les mêmes commandes.
+# `mise run check` définit « fini ».
+
+[tools]
+gitleaks = "8"
+uv = "latest"            # exécute scripts/enf.py (exigences non fonctionnelles) et scripts/synthese.py
+python = "3.15"
+ruff = "0.17"             # version mineure figée : une nouvelle version ne change pas les règles sans toi
+
+[tasks.setup]
+description = "Prépare le dépôt : hooks Git, puis outils mise"
+run = [
+  "git config core.hooksPath .githooks",
+  "mise install",
+]
+
+[tasks.format]
+description = "Formate les fichiers passés en argument (appelé par le hook Claude après chaque écriture)"
+run = "scripts/format.sh"
+
+[tasks.lint]
+description = "ruff (analyse + formatage vérifié) ; les scripts Python fournis par le cadre ne sont pas soumis aux règles du projet"
+run = """ruff check --config 'extend-exclude = ["scripts/enf.py", "scripts/synthese.py"]' . && ruff format --check --config 'extend-exclude = ["scripts/enf.py", "scripts/synthese.py"]' ."""
+
+[tasks.test]
+description = "pytest (« aucun test trouvé » n'est pas un échec)"
+run = "[ -f pyproject.toml ] || { echo 'Pas de pyproject.toml : aucun test.'; exit 0; }; uv run pytest -q; s=$?; [ $s -eq 0 ] || [ $s -eq 5 ]"
+
+[tasks.types]
+description = "mypy : contrôle de types (hors scripts fournis par le cadre)"
+run = """[ -f pyproject.toml ] || { echo 'Pas de pyproject.toml : aucun type à contrôler.'; exit 0; }; \
+find . -name '*.py' -not -path './scripts/*' -not -path './.venv/*' -not -path './.git/*' | grep -q . || { echo 'Aucun fichier Python : aucun type à contrôler.'; exit 0; }; \
+uv run --quiet --with 'mypy>=2,<3' mypy --exclude '^scripts/(enf|synthese)\\.py$' ."""
+
+[tasks.audit]
+description = "Vulnérabilités connues des dépendances (lancé en CI ; demande un accès réseau)"
+run = "[ -f uv.lock ] || { echo 'Pas de uv.lock : rien à auditer.'; exit 0; }; uv audit"
+
+[tasks.specs]
+description = "Cohérence des spécifications, des écrans et des capacités (docs/specs/, docs/ecrans/, docs/capacites/)"
+run = "scripts/check-specs.sh"
+[tasks.enf]
+description = "Exigences non fonctionnelles : cohérence de la matrice d'applicabilité"
+run = "[ -f docs/enf/referentiel.yaml ] || { echo 'enf : aucun référentiel importé.'; exit 0; }; uv run --quiet scripts/enf.py check"
+
+[tasks."enf:import"]
+description = "Importe ou met à jour le référentiel d'exigences : mise run enf:import <fichier.yaml>"
+run = "uv run --quiet scripts/enf.py import"
+
+[tasks."enf:sync"]
+description = "Régénère catalogue, essentiel et livrables après une modification de la matrice"
+run = "uv run --quiet scripts/enf.py sync"
+
+[tasks.docs]
+description = "Synthèse de la documentation : vérifie que docs/synthese.md est à jour (si elle a été générée)"
+run = "uv run --quiet scripts/synthese.py check"
+
+[tasks."docs:sync"]
+description = "Génère docs/synthese.md : specs, couverture par les tests, écrans et navigation, ADR, vues d'architecture"
+run = "uv run --quiet scripts/synthese.py sync"
+
+[tasks."docs:links"]
+description = "Transforme les identifiants ADR-NNNN, SPEC-NNNN et ECR-NNN cités dans docs/ en liens markdown (graphe Obsidian, navigation GitHub)"
+run = "uv run --quiet scripts/synthese.py links"
+
+[tasks."docs:rattacher"]
+description = "Rattache des specs et des écrans à une capacité : mise run docs:rattacher <capacité> <SPEC-NNNN|ECR-NNN>…"
+run = "uv run --quiet scripts/synthese.py rattacher"
+
+[tasks."docs:migrate"]
+description = "Passe au format 2.0 : sort les écrans des specs vers docs/ecrans/ et met à jour les références (--apercu : sans rien écrire)"
+run = "uv run --quiet scripts/synthese.py migrate"
+
+[tasks."docs:index"]
+description = "Index JSON de la documentation sur la sortie standard (pour les outils de lecture)"
+run = "uv run --quiet scripts/synthese.py index"
+
+[tasks.check]
+description = "Définition de « fini » : lint + tests + spécifications + exigences + synthèse + types"
+depends = ["lint", "test", "specs", "enf", "docs", "types"]
+run = "echo 'check : OK'"

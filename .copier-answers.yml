@@ -1,0 +1,11 @@
+# Fichier géré par Copier : ne pas modifier à la main. Sert à `copier update`.
+_commit: v2.5.0
+_src_path: https://github.com/julianbj/ai-developer-template.git
+ci: gitlab
+code_language: fr
+description: Permet de créer les indicateurs du département d'architecture
+project_name: DPT-INDICATEURS
+python_typecheck: mypy
+python_version: '3.15'
+spec_enforcement: block
+stack: python

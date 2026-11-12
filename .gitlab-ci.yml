@@ -1,0 +1,69 @@
+# CI GitLab : secrets, références de spécification des commits feat, puis `mise run check`.
+#
+# Les jobs installent mise puis les outils déclarés dans mise.toml. Si les runners n'ont pas accès
+# à Internet, fournis une image interne contenant mise et ces outils, déclare-la dans la variable
+# IMAGE_CI (variable de projet ou de groupe GitLab) et passe MISE_INSTALL à "false".
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+variables:
+  IMAGE_CI: "python:3.15"
+  MISE_INSTALL: "true"
+  MISE_YES: "1"
+  GIT_DEPTH: "0"
+
+default:
+  image: $IMAGE_CI
+  before_script:
+    - |
+      if [ "$MISE_INSTALL" = "true" ]; then
+        if ! command -v curl >/dev/null 2>&1; then
+          apt-get update -qq && apt-get install -y -qq curl ca-certificates git >/dev/null
+        fi
+        curl -fsSL https://mise.run | sh
+      fi
+    - export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+    - mise trust --yes mise.toml
+    - mise install
+
+stages:
+  - verify
+
+secrets:
+  stage: verify
+  script:
+    - mise exec -- gitleaks git --redact --no-banner
+
+specs:
+  stage: verify
+  script:
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        BASE="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      else
+        BASE="$CI_COMMIT_BEFORE_SHA"
+      fi
+      if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+        echo "Pas de plage de commits à vérifier."; exit 0
+      fi
+      for c in $(git rev-list --no-merges "$BASE..HEAD"); do
+        git log -1 --format=%B "$c" > "$CI_PROJECT_DIR/.commit-msg"
+        scripts/check-commit-msg.sh "$CI_PROJECT_DIR/.commit-msg" || { echo "Commit fautif : $c"; exit 1; }
+      done
+
+check:
+  stage: verify
+  script:
+    - mise run check
+
+
+audit:
+  stage: verify
+  script:
+    - mise run audit

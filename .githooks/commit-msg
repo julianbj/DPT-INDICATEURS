@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Un commit feat: doit référencer une spécification validée (voir docs/specs/README.md).
+exec "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"

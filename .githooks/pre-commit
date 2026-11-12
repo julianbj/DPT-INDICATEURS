@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Bloque un commit contenant un secret détecté par gitleaks.
+# Appelle directement le binaire (via `mise which`) : `mise exec` tenterait d'installer
+# tous les outils du projet, et une installation en échec bloquerait chaque commit.
+set -euo pipefail
+
+if command -v mise >/dev/null 2>&1 && gl=$(mise which gitleaks 2>/dev/null) && [ -x "$gl" ]; then
+  :
+elif gl=$(command -v gitleaks 2>/dev/null); then
+  :
+else
+  echo "pre-commit : gitleaks introuvable, détection de secrets ignorée (lance 'mise run setup')." >&2
+  exit 0
+fi
+
+"$gl" git --pre-commit --staged --redact --no-banner

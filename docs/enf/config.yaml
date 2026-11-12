@@ -1,0 +1,18 @@
+# Configuration des exigences non fonctionnelles (voir docs/enf/README.md).
+
+# true : les avertissements (exigences à évaluer ou à réévaluer) deviennent des erreurs.
+# À activer une fois la matrice entièrement évaluée : toute évolution du référentiel bloquera alors la CI.
+strict: false
+
+# Nombre maximal d'exigences listées dans essentiel.md, chargé à chaque session Claude.
+essentiel_max: 25
+
+# Règles de pré-remplissage, appliquées aux exigences nouvelles lors de l'import (première règle qui correspond).
+# Conditions (si) : prefixes (début du code), tags, phases_uniquement (cadrage, opportunité, élaboration, build).
+regles: []
+#  - si: { prefixes: [REG-COBOL, NOR-SSNV2, ENF-SSNV2] }
+#    decision: non-applicable
+#    justification: le projet ne comporte aucun composant COBOL
+#  - si: { phases_uniquement: [opportunité, cadrage, élaboration] }
+#    decision: applicable
+#    verification: livrable

@@ -1,0 +1,45 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Réglages locaux (personnels, jamais commités)
+.claude/settings.local.json
+CLAUDE.local.md
+mise.local.toml
+.mise.local.toml
+
+# Fichier temporaire de la CI
+.commit-msg
+
+# Éditeur / OS
+.DS_Store
+.obsidian/
+Thumbs.db
+.idea/
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+.coverage
+htmlcov/
+
+# Données réelles (nominatives) : jamais dans le dépôt
+# Les jeux de test anonymisés s'autorisent explicitement (ex. !tests/fixtures/*.xlsx)
+*.xlsx
+*.xlsm
+*.pptx
+*.zip
+import_*/
+Export_*/
+site/data_*.js
+/Indicateurs_*.html
