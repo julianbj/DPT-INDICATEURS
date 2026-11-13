@@ -1,6 +1,6 @@
 # 0000 — Stack technique
 
-- Statut : proposé
+- Statut : accepté
 - Date : 2026-11-12
 
 ## Contexte
