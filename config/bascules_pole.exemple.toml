@@ -1,0 +1,25 @@
+# Exemple de table des bascules de pôle (SPEC-0001, règle 2 ; menaces M-8 et M-9).
+#
+# La table réelle se nomme config/bascules_pole.toml : elle désigne des personnes, elle est ignorée par
+# git et ne doit jamais être commitée. Copier cet exemple, puis y transcrire les règles réelles.
+#
+# Chaque [[regle]], dans l'ordre du fichier (son rang : 1, 2, …), reclasse le pôle d'une ligne quand ce
+# pôle est égal à pole_depart ET que l'ID de la ligne est exactement l'un des identifiants (jamais une
+# sous-chaîne). La première règle applicable s'applique, une seule par ligne.
+#   libelle       facultatif, pour le seul lecteur du fichier ; jamais affiché
+#   pole_depart   pôle de forme X.N.N.N, comme dans la source (A.5.0.0)
+#   pole_arrivee  pôle de forme X.N.N.N
+#   identifiants  liste non vide de textes, comparés exactement à la colonne ID
+# Toute autre clé est refusée. Identifiants ci-dessous manifestement fictifs.
+
+[[regle]]
+libelle = "Exemple : prestataires fictifs"
+pole_depart = "A.5.0.0"
+pole_arrivee = "A.5.2.1"
+identifiants = ["abc_at_0001", "def_at_0002", "ghi_at_0003"]
+
+[[regle]]
+libelle = "Exemple : collaborateur interne fictif"
+pole_depart = "A.5.1.0"
+pole_arrivee = "A.5.3.0"
+identifiants = ["zzz_0001"]
