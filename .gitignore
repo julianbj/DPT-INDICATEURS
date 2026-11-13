@@ -34,7 +34,7 @@ build/
 htmlcov/
 
 # Données réelles (nominatives) : jamais dans le dépôt
-# Les jeux de test anonymisés s'autorisent explicitement (ex. !tests/fixtures/*.xlsx)
+# Aucune exception, même anonymisée : les tests construisent leurs classeurs à la volée (SPEC-0001 CA-58, menace M-10)
 *.xlsx
 *.xlsm
 *.pptx
@@ -43,3 +43,4 @@ import_*/
 Export_*/
 site/data_*.js
 /Indicateurs_*.html
+config/bascules_pole.toml

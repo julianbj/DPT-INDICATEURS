@@ -6,7 +6,9 @@ Permet de créer les indicateurs du département d'architecture
 
 Python 3.15 avec uv, ruff, mypy et pytest (ADR-0000).
 
-Briques structurantes : aucune décidée pour l'instant.
+Briques structurantes :
+- Architecture de la refonte : règles métier en Python (openpyxl), table de faits embarquée dans un HTML statique généré par gabarit (bibliothèque standard), moteur d'agrégation JS sans règle métier, Chart.js + chartjs-plugin-datalabels vendorisés et épinglés, tests JS par `node --test` sans npm (ADR-0002).
+- Livrable : un fichier HTML unique et autonome par version, nominative et publique (ADR-0003).
 <!-- Ajoute « brique (ADR-NNNN) » ci-dessus à chaque ADR accepté : runtime, framework web, base de données, sérialisation, erreurs, observabilité. -->
 
 - Toute brique structurante absente de cette liste demande un ADR (agent `architect`) avant d'être ajoutée.
@@ -38,6 +40,7 @@ Ne jamais inventer une commande absente de `mise.toml`. Si une tâche indique qu
 - Git : jamais de commit sur `main` ; branches `feat/…`, `fix/…`, `chore/…` ; commits au format Conventional Commits. Ne committer ou pousser que sur demande.
 - Dépendances : pas de nouvelle dépendance ni de nouvel outil sans accord explicite ; une brique structurante demande en plus un ADR (section Stack). Les outils passent par `mise.toml`, jamais par une installation globale.
 - Décisions structurantes : ADR dans `docs/decisions/` (skill `architecture`). Le modèle d'architecture (`docs/architecture/`, skill `modelisation`) se met à jour dans le même changement que le code qui modifie la structure.
+- Données réelles : ne jamais lire les exports Sciforma (`import_*/`, `*.xlsx`), `config/bascules_pole.toml`, `site/data_*.js` ni les HTML générés — ils sont nominatifs (menace M-1, `docs/securite/menaces.md` ; bloqué par les règles `deny` et `.claude/hooks/protect-donnees.sh`). Travailler sur des jeux synthétiques ; la génération passe par `mise run …` ; une vérification sur données réelles est lancée par l'utilisateur.
 - Sécurité : toute entrée venant de l'extérieur est validée côté service, même si un écran la contrôle déjà ; le modèle de menaces est dans `docs/securite/menaces.md` (skill `securite`).
 - Cadre : les agents, hooks, scripts de contrôle et la CI viennent du modèle de projet ; une amélioration générique se note dans `docs/cadre-propositions.md` au lieu d'être faite ici (skill `cadre`).
 

@@ -3,7 +3,14 @@
 target-version = "py315"
 extend-exclude = ["scripts/enf.py", "scripts/synthese.py"]   # fournis par le cadre
 
+# Ancien outil, conservé comme référence le temps de la refonte (docs/audit_reprise.md) :
+# hors règles du projet, à supprimer quand la refonte le remplace.
+# (lint.exclude / format.exclude : la tâche `mise run lint` surcharge extend-exclude.)
+[format]
+exclude = ["scripts/export_data.py", "scripts/verif_indicateurs.py", "scripts/extract_pptx_notes.py", "scripts/build_individual_export_assets.py", "docs/audit_projet.md"]
+
 [lint]
+exclude = ["scripts/export_data.py", "scripts/verif_indicateurs.py", "scripts/extract_pptx_notes.py", "scripts/build_individual_export_assets.py", "docs/audit_projet.md"]
 select = [
   "E", "W",        # style (pycodestyle)
   "F",             # erreurs (pyflakes) : imports et variables inutilisés, noms indéfinis

@@ -1,0 +1,34 @@
+[project]
+name = "indicateurs"
+version = "0.1.0"
+description = "Indicateurs du département d'architecture : règles métier et génération du site statique"
+authors = [
+    { name = "julien.beaujoin", email = "julien.beaujoin@free.fr" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "openpyxl>=3.1.5",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.8,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "types-openpyxl>=3.1.5.20261017",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+# Ancien outil, conservé comme référence le temps de la refonte (docs/audit_reprise.md) : hors contrôle
+# de types, à supprimer avec lui. (overrides plutôt qu'exclude : la tâche `mise run types` surcharge --exclude.)
+[[tool.mypy.overrides]]
+module = ["export_data", "verif_indicateurs", "extract_pptx_notes", "build_individual_export_assets"]
+ignore_errors = true

@@ -57,6 +57,13 @@
       "Edit(./.env.local)",
       "Edit(./.env.*.local)",
       "Edit(./.env.production)",
+      "Read(./import_*/**)",
+      "Read(./Export_*/**)",
+      "Read(./**/*.xlsx)",
+      "Read(./**/*.xlsm)",
+      "Read(./config/bascules_pole.toml)",
+      "Read(./site/data_*.js)",
+      "Read(./**/Indicateurs_*.html)",
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",
       "Read(~/.gnupg/**)",
@@ -91,6 +98,12 @@
         "matcher": "Bash|Read|Edit|Write",
         "hooks": [
           { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-secrets.sh" }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-donnees.sh" }
         ]
       },
       {
