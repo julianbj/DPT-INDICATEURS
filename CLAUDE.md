@@ -73,4 +73,5 @@ Ne jamais inventer une commande absente de `mise.toml`. Si une tâche indique qu
 - Pas d'`except Exception` qui avale l'erreur : capturer le type précis ou relancer.
 - Dépendances uniquement via `uv add` (avec accord), jamais `pip install`.
 - Tests sans réseau ni horloge réelle : utiliser des fixtures et des doubles.
+- Chart.js : un `generateLabels` personnalisé doit renvoyer `fontColor`, sinon le texte de légende est dessiné en noir quel que soit le thème. Toute couleur posée sur le fond de la page vient du thème courant (styles calculés), jamais des valeurs par défaut de Chart.js prévues pour un fond clair.
 <!-- Ajoute ici chaque erreur récurrente de Claude sur ce projet, une ligne par piège. -->

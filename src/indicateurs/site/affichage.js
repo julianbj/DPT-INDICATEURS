@@ -673,13 +673,32 @@
     application.replaceChildren(creer(document, 'p', { class: 'message-etat', role: 'alert' }, MESSAGE_ILLISIBLE));
   }
 
+  /**
+   * Couleurs des graphiques posées sur le fond de la page (graduations, légendes, total des piles, grilles) :
+   * celles du thème courant, lues dans les styles calculés, car le canvas ne lit pas les variables CSS. Les
+   * valeurs par défaut de Chart.js sont prévues pour un fond clair (texte et grilles sombres).
+   */
   function optionsGraphiques(Chart, document) {
     const vue = document.defaultView;
     if (vue && typeof vue.getComputedStyle === 'function' && document.body && Chart.defaults) {
       const style = vue.getComputedStyle(document.body);
       Chart.defaults.color = style.color;
+      const bordure = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--neutre-bordure').trim() : '';
+      if (bordure) Chart.defaults.borderColor = bordure;
       if (style.fontFamily && Chart.defaults.font) Chart.defaults.font.family = style.fontFamily;
     }
+  }
+
+  /** Relit le thème quand le réglage clair / sombre du système change pendant que la page est ouverte. */
+  function suivreTheme(Chart, document, redessiner) {
+    const vue = document.defaultView;
+    if (!vue || typeof vue.matchMedia !== 'function') return;
+    const requete = vue.matchMedia('(prefers-color-scheme: dark)');
+    if (!requete || typeof requete.addEventListener !== 'function') return;
+    requete.addEventListener('change', () => {
+      optionsGraphiques(Chart, document);
+      redessiner();
+    });
   }
 
   /** Vue Département : construit ses nœuds une fois, puis les met à jour à chaque changement d'état. */
@@ -837,6 +856,9 @@
                   const jeu = chart.data.datasets[0] || { data: [], backgroundColor: [] };
                   return chart.data.labels.map((libelle, i) => ({
                     text: `${libelle} : ${formaterJH(jeu.data[i])} JH (${formaterPart(jeu.data[i], modele.groupes.total)})`,
+                    // Chart.js dessine le texte d'une entrée avec sa fontColor : sans elle, le texte prend la
+                    // couleur restée sur le canvas (noir), illisible en thème sombre.
+                    fontColor: Chart.defaults ? Chart.defaults.color : undefined,
                     fillStyle: jeu.backgroundColor[i],
                     strokeStyle: jeu.backgroundColor[i],
                     hidden: typeof chart.getDataVisibility === 'function' ? !chart.getDataVisibility(i) : false,
@@ -1246,7 +1268,11 @@
       creerGraphiques();
     }
 
-    return { element: racineVue, monter };
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    return { element: racineVue, monter, redessinerGraphiques };
   }
 
   /** Lit #donnees, décode, puis rend la navigation et la Vue Département dans #application (ECR-001). */
@@ -1278,6 +1304,7 @@
       const vue = creerVueDepartement(document, donnees, dependances);
       application.replaceChildren(navigation, vue.element);
       vue.monter();
+      suivreTheme(dependances.Chart, document, vue.redessinerGraphiques);
     } catch (erreur) {
       // ECR-001 RN-5 : même état que des données illisibles, sans vue même partielle ; l'erreur est
       // relancée pour rester visible dans la console du navigateur.

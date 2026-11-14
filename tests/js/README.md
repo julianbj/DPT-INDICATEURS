@@ -10,6 +10,7 @@ Ne pas modifier les fichiers `*.test.js` pour les faire passer. Le faux DOM (`fa
 |---|---|
 | `faux_dom.js` | faux DOM minimal écrit à la main ; aides `choisir`, `cliquer`, `serialiser`, `visibles`, `texte` |
 | `double_chart.js` | double de Chart.js et de chartjs-plugin-datalabels : enregistre les graphiques, déclenche les clics de barre et de légende |
+| `regression_theme.test.js` | régression : textes des graphiques illisibles en thème sombre (thème injecté par `document.defaultView`) |
 | `outils.js` | chargement des scripts du site, horloge injectée, lignes synthétiques, encodage d'un bloc, formats attendus |
 | `donnees/reference_croisee.json` | fichier de référence croisée Python→JS, **produit par Python** (`indicateurs.reference.reference_croisee()`), versionné (SPEC-0003 CA-35, CA-36) ; à régénérer depuis la racine du dépôt par `uv run python -m indicateurs.reference` après une modification du jeu synthétique, des requêtes ou de l'encodage (le test pytest `test_fichier_de_reference_a_jour` échoue tant qu'il est périmé) |
 
@@ -94,6 +95,8 @@ Les `jh_*` et `total` des lignes sont des nombres ; `part`, les cellules de `moi
 ### Couche DOM
 
 `demarrer(document, { moteur, Chart, ChartDataLabels, horloge })` lit `#donnees`, décode et rend la navigation et la vue dans `#application`. `horloge` fournit `setTimeout` / `clearTimeout` (surlignage de 2,6 s). Dans le navigateur, le script appelle lui-même `demarrer(document, { moteur: MoteurIndicateurs, Chart, ChartDataLabels, horloge: window })` ; sous `require`, il ne démarre rien.
+
+**Thème (SPEC-0003 section 10, ECR-001).** Les couleurs des graphiques posées sur le fond de la page (graduations, légendes, total des piles, grilles) sont lues dans `document.defaultView.getComputedStyle(document.body)` : `color` (texte) et la variable `--neutre-bordure` (grilles), recopiées dans `Chart.defaults.color` et `Chart.defaults.borderColor`. `demarrer` écoute l'événement `change` de `document.defaultView.matchMedia('(prefers-color-scheme: dark)')` : il relit ces couleurs et redessine les graphiques (`update()`). Le faux DOM n'a pas de `defaultView` : un test qui simule un thème pose lui-même `document.defaultView = { getComputedStyle, matchMedia }` (voir `regression_theme.test.js`) ; sans `defaultView`, les couleurs par défaut du double restent inchangées.
 
 **Coquille (ECR-001, révision du 2026-11-13).** La page fournit, hors de `#application`, un élément `header` qui contient `#sous-titre` (texte initial du gabarit : « Chargement des données… ») et un `footer#pied` ; les tests de la coquille construisent ces éléments eux-mêmes dans le faux DOM. `demarrer` :
 
