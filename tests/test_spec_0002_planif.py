@@ -16,9 +16,12 @@ from fabriques import (
     fuites,
     lancer,
     produire,
+    rapport_sans_pages,
+    sans_page_ecrite,
     sans_trace_python,
     tache,
 )
+
 from indicateurs.modele import LignePlanif
 
 
@@ -183,15 +186,23 @@ def test_libelle_planif_citant_une_personne_avertit_par_son_seul_wbs(
     ]
     chemins = _jeu(tmp_path, taches)
 
-    execution = lancer(chemins)
+    # Avertissements tels que la commande les écrit, sans passer par l'écriture des pages : depuis
+    # SPEC-0003, le scan anti-fuite de la page publique arrête la commande sur ce jeu (CA-27).
+    execution = rapport_sans_pages(chemins)
     lignes = produire(chemins).indicateurs.planif_sans_saisie.lignes
 
-    assert execution.code == 0
     assert wbs in execution.erreur
     assert feuille not in execution.erreur
     assert groupe not in execution.erreur
     assert fuites(execution.tout) == []
     assert [ligne.wbs for ligne in lignes] == [wbs]
+
+    # SPEC-0003 : la commande s'arrête sans écrire de page et sans citer le nom en clair.
+    commande = lancer(chemins)
+    assert commande.code != 0
+    assert sans_page_ecrite(chemins)
+    assert feuille not in commande.tout and groupe not in commande.tout
+    assert fuites(commande.tout) == []
 
 
 # SPEC-0002 CA-23

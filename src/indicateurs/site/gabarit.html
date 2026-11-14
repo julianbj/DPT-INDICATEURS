@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="$csp">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>$titre</title>
+<style>$style</style>
+</head>
+<body data-version="$version">
+<header class="entete">
+<div class="entete-titre">
+<h1>Indicateurs Département d'Architecture</h1>
+<p class="sous-titre" id="sous-titre">Chargement des données…</p>
+</div>
+$bandeau
+</header>
+<noscript><p class="message-etat">Cette page a besoin de JavaScript pour afficher les indicateurs.</p></noscript>
+<main id="application" class="application"></main>
+<footer id="pied" class="pied"></footer>
+<script type="application/json" id="donnees">$donnees</script>
+$scripts
+</body>
+</html>

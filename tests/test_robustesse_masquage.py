@@ -19,12 +19,15 @@ from fabriques import (
     fixer_mtime,
     fuites,
     lancer,
+    rapport_sans_pages,
     regle,
     saisie,
     saisies_coherentes,
+    sans_page_ecrite,
     tache,
     taches_coherentes,
 )
+from fabriques_site import renforts
 
 from indicateurs.masquage import MARQUEUR, Masqueur, visible
 
@@ -66,14 +69,29 @@ def test_nom_accole_a_des_lettres_non_detecte(masqueur: Masqueur, libelle: str) 
 
 # M-3 : de bout en bout, un `Parent` non classé « Suivi_Dupont » est masqué dans le rapport.
 def test_parent_accole_a_un_souligne_masque_dans_le_rapport(tmp_path: Path) -> None:
-    saisies = [saisie(MARTIN), saisie(MARTIN, parent="Suivi_Dupont"), saisie(DUPONT)]
+    # Deux collaborateurs fictifs de plus en 2026-09 : le mois est publié (ADR-0006, k = 3), et le Parent
+    # nominatif entre donc dans la page publique, où le scan doit l'arrêter.
+    saisies = [
+        saisie(MARTIN),
+        saisie(MARTIN, parent="Suivi_Dupont"),
+        saisie(DUPONT),
+        *renforts(["2026-09"]),
+    ]
     chemins = construire(Jeu(saisies=saisies, regles=[]), tmp_path / "sources")
 
-    execution = lancer(chemins)
+    # Rapport tel que la commande l'écrit, sans passer par l'écriture des pages : depuis SPEC-0003, le
+    # scan anti-fuite de la page publique arrête la commande sur ce jeu (CA-26).
+    execution = rapport_sans_pages(chemins)
 
-    assert execution.code == 0, execution.erreur
     assert f"  {MARQUEUR} : 1 ligne, 1 JH" in execution.sortie.splitlines()
     assert fuites(execution.tout) == []
+
+    # SPEC-0003 : la commande s'arrête sans écrire de page et sans citer le nom en clair.
+    commande = lancer(chemins)
+    assert commande.code != 0
+    assert sans_page_ecrite(chemins)
+    assert "Suivi_Dupont" not in commande.tout
+    assert fuites(commande.tout) == []
 
 
 # --- Caractères de contrôle ---------------------------------------------------------------------------

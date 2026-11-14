@@ -1,7 +1,10 @@
-"""SRV-005 — Contrôler les sources (commande `python -m indicateurs`, tâche `mise run generer`).
+"""SRV-005 — Contrôler les sources, et SRV-010 — Générer les livrables (commande `python -m indicateurs`,
+tâche `mise run generer`).
 
 Rapport sur la sortie standard, avertissements et erreurs sur la sortie d'erreur ; aucun nom ni
-identifiant de collaborateur (SPEC-0001, section 7). Code de sortie 0 si tout passe, 1 sinon.
+identifiant de collaborateur (SPEC-0001, section 7). Code de sortie 0 si tout passe, 1 sinon. Les deux
+pages HTML sont écrites dans `<racine>/sortie/`, tout ou rien (SPEC-0003) ; l'option `--sortie` est
+réservée aux tests (menace M-26) et absente de la tâche `mise run generer`.
 """
 
 import argparse
@@ -11,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn, TextIO
 
+from indicateurs import livrables
 from indicateurs.generation import generer
 from indicateurs.masquage import nombre, visible
 from indicateurs.modele import ErreurBloquante, Rapport
@@ -41,7 +45,10 @@ class _Analyseur(argparse.ArgumentParser):
 def _analyseur() -> _Analyseur:
     analyseur = _Analyseur(
         prog="python -m indicateurs",
-        description="Contrôle les sources et construit la table de faits (SPEC-0001, SPEC-0002).",
+        # `--sortie` est absente de l'usage : elle est réservée aux tests (M-26).
+        usage="%(prog)s [-h] [--racine RACINE] [--bascules BASCULES]",
+        description="Contrôle les sources, construit la table de faits et les indicateurs, puis écrit "
+        "la page nominative et la page publique dans <racine>/sortie (SPEC-0001 à SPEC-0004).",
     )
     analyseur.add_argument(
         "--racine",
@@ -55,6 +62,13 @@ def _analyseur() -> _Analyseur:
         type=Path,
         default=None,
         help="table des bascules de pôle (défaut : <racine>/config/bascules_pole.toml)",
+    )
+    analyseur.add_argument(
+        "--sortie",
+        type=Path,
+        default=None,
+        help="réservée aux tests, avec un dossier temporaire : remplace le dossier de sortie "
+        "<racine>/sortie ; jamais un partage réseau (menace M-26)",
     )
     return analyseur
 
@@ -147,6 +161,9 @@ def main(
         if arguments.bascules is not None
         else racine / "config" / "bascules_pole.toml"
     )
+    dossier_sortie: Path = (
+        arguments.sortie if arguments.sortie is not None else racine / "sortie"
+    )
     instant = maintenant if maintenant is not None else datetime.now().astimezone()
 
     def avertir(message: str) -> None:
@@ -154,6 +171,9 @@ def main(
 
     try:
         resultat = generer(racine, bascules, maintenant=instant, avertir=avertir)
+        livraison = livrables.generer_livrables(
+            resultat, racine, bascules, dossier_sortie, instant, avertir
+        )
     except ErreurBloquante as exc:
         erreur.write(f"Erreur : {visible(str(exc))}\n")
         return 1
@@ -166,4 +186,8 @@ def main(
         )
         return 1
     ecrire_rapport(resultat.rapport, sortie)
+    sortie.write(
+        "\n".join(visible(ligne) for ligne in livrables.lignes_rapport(livraison))
+        + "\n"
+    )
     return 0

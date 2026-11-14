@@ -504,6 +504,37 @@ def lancer(
     return Execution(code, sortie.getvalue(), erreur.getvalue())
 
 
+def rapport_sans_pages(
+    chemins: Chemins, maintenant: datetime = MAINTENANT
+) -> Execution:
+    """Rapport et avertissements tels que la commande les écrit, sans écrire de page (SPEC-0003).
+
+    Appelle `generation.generer` (avertissements transmis au fil de l'eau, déjà masqués) puis
+    `commande.ecrire_rapport` : le scan anti-fuite de la page publique n'intervient pas. Les avertissements
+    sont préfixés comme par la commande. Lève ErreurBloquante sur anomalie bloquante de SPEC-0001/0002.
+    """
+    from indicateurs.commande import ecrire_rapport
+    from indicateurs.generation import generer
+    from indicateurs.masquage import visible
+
+    sortie, erreur = io.StringIO(), io.StringIO()
+
+    def avertir(message: str) -> None:
+        erreur.write(f"Avertissement : {visible(message)}\n")
+
+    resultat = generer(
+        chemins.racine, chemins.bascules, maintenant=maintenant, avertir=avertir
+    )
+    ecrire_rapport(resultat.rapport, sortie)
+    return Execution(0, sortie.getvalue(), erreur.getvalue())
+
+
+def sans_page_ecrite(chemins: Chemins) -> bool:
+    """Vrai si la commande n'a écrit aucun fichier dans `<racine>/sortie` (dossier par défaut)."""
+    dossier = chemins.racine / "sortie"
+    return not dossier.exists() or not any(p.is_file() for p in dossier.rglob("*"))
+
+
 def produire(chemins: Chemins, maintenant: datetime = MAINTENANT) -> Resultat:
     """Appelle le service de génération et rend son résultat (lève ErreurBloquante sur anomalie)."""
     from indicateurs.generation import generer

@@ -80,6 +80,94 @@ Table des bascules (TOML, clés fixées ici et à reprendre dans `config/bascule
     pole_depart = "A.5.0.0"        # forme X.N.N.N
     pole_arrivee = "A.5.2.1"
     identifiants = ["abc_at_0001"] # liste non vide de textes, comparés exactement à l'ID
+
+---------------------------------------------------------------------------------------------------------
+SPEC-0003 et SPEC-0004 (SRV-006 à SRV-012, docs/capacites/restitution-des-indicateurs.md) : interface
+attendue par les tests `test_spec_0003_*.py`, `test_spec_0004_*.py` et `tests/js/` (voir tests/js/README.md
+pour la partie JS). Aides : `tests/fabriques_site.py`.
+
+Commande (`indicateurs.commande.main`, mêmes conventions que ci-dessus)
+    Option supplémentaire `--sortie <dossier>` : réservée aux tests (l'aide `--help` le dit : « réservée aux
+    tests ») ; absente de la tâche `mise run generer`. Défaut : `<racine>/sortie`.
+    Pages écrites, tout ou rien : `<sortie>/nominatif/Indicateurs_ARCH_<AAAA-MM>_NOMINATIF.html` et
+    `<sortie>/public/Indicateurs_ARCH_<AAAA-MM>_PUBLIC.html` (`vide` à la place du mois si la table est vide).
+    Liste d'exceptions du scan lue dans `<racine>/config/exceptions_antifuite.toml` (absente : liste vide) ;
+    son unique clé est celle de `config/exceptions_antifuite.exemple.toml` ; rang d'entrée compté à partir de 1.
+    Rapport (sortie standard) complété, pour chaque page, du chemin, de la taille en octets (entier sans
+    séparateur) et de l'empreinte SHA-256 (hexadécimal minuscule) ; puis des traces de la liste d'exceptions
+    (nombre d'entrées, SHA-256 du fichier, nombre de correspondances neutralisées, sur des lignes qui contiennent
+    « exception »). Avertissement de taille (sortie d'erreur) : version et taille en octets, entier sans séparateur.
+
+`indicateurs.livrables` — SRV-007 à SRV-010 ; constantes lues à l'appel (les tests les remplacent)
+    DOSSIER_SITE: Path          sources du site : `src/indicateurs/site/` (gabarit.html, style.css, moteur.js,
+                                affichage.js, vendor/ et vendor/versions.toml)
+    SEUIL_TAILLE_OCTETS: int    10_000_000 (avertissement non bloquant au-delà)
+
+`indicateurs.publique` — SRV-006 ; la génération l'appelle par attribut de module
+(`publique.composer_publique(...)`), pour que les tests puissent la remplacer
+    SEUIL_EFFECTIF = 3 ; AUTRES_POLES = "Autres pôles"
+    (LignePublique et TablePublique sont des dataclasses figées : les tests les modifient par `replace`.)
+    LignePublique   16 champs : annee_mois, pole (libellé public : code, "Autres pôles" ou ""), parent, cdv,
+                    groupe_activite, categorie, activite, objet_cout, classification, poste_obc, socle,
+                    code_projet, cle_projet, etude, jh_interne, jh_at
+    TablePublique(lignes: list[LignePublique], effectifs: dict[tuple[str | None, str | None], int])
+                    clé (annee_mois ou None = tous les mois, pole ou None = tous les pôles)
+    composer_publique(table: Sequence[LigneFaits], k: int = SEUIL_EFFECTIF) -> TablePublique
+    controler_egalite(table: Sequence[LigneFaits], publique: TablePublique) -> None
+                    lève ErreurBloquante (message : le mois et les deux valeurs) si un total mensuel JH interne
+                    ou JH AT diffère de plus de 0,005 JH.
+
+`indicateurs.reference` — non-régression croisée Python/JS (SPEC-0003 section 9)
+    reference_croisee() -> str  texte exact du fichier versionné `tests/js/donnees/reference_croisee.json` :
+        { "table": [lignes du jeu synthétique, 19 colonnes de LigneFaits, cdv null si vide],
+          "table_encodee": <la même table encodée comme dans le bloc de données>,
+          "agregats": [ { "requete": <requête du moteur JS>, "resultat": <résultat attendu> } ] }
+
+Bloc de données de chaque page : une seule balise `<script type="application/json" id="donnees">` ;
+schéma (version, meta, table encodée par dictionnaires, effectifs, indicateurs, budget_obc) détaillé dans
+tests/js/README.md. `meta.date_generation` vaut « JJ/MM/AAAA à HH:MM » (heure locale), `meta.periode` les
+premier et dernier `annee_mois` (version publique : premier et dernier mois publiés, `""` s'il n'y en a
+aucun), `meta.sources.<charges|planif|budget_obc|bascules>` l'empreinte, la date de modification et, en
+version nominative seulement, le nom du fichier. `meta.mois_non_publies` (version publique seulement) : liste
+des `AAAA-MM` non publiés, dans l'ordre chronologique, `[]` s'il n'y en a aucun.
+`indicateurs` : { "dernier_mois": "AAAA-MM" | "",
+                  "lignes_projet": [ { "cle_projet", "code_projet", "jh_par_mois": { "AAAA-MM": [interne, at] },
+                                       "premiere_saisie", "derniere_saisie", "alerte" } ],
+                  "planif_sans_saisie": { "fichier_source" (nominatif seulement), "nombre", "lignes": [...] },
+                  "base_projection_obc": { "annee_reference", "mois_ecoules", "mois_restants" } | null }
+
+Révision du 2026-11-13 (ADR-0006 : mois non publiés, portée du scan, écriture des pages) : points d'appel
+ajoutés à l'interface, utilisés par `test_spec_0003_mois_non_publies.py`, `test_spec_0003_ecriture.py`,
+`test_spec_0003_scan.py` et `test_spec_0003_commande.py` (aides : `fabriques_site.py`).
+    `publique.composer_publique(table, k)` : `k` est à la fois le seuil des mois (département entier) et
+        celui des pôles ; les lignes d'un mois non publié sont écartées avant le calcul des libellés publics.
+        Les tests passent `k=2` pour fausser la composition (publier un mois de deux collaborateurs).
+    `publique.controler_egalite(table, publique)` : ne porte que sur les mois publiés.
+    `indicateurs.embarque.bloc_donnees(version, …) -> dict` : contenu du bloc d'une version (SRV-007), dont
+        la clé "version" ; la génération l'appelle par attribut de module (`embarque.bloc_donnees(...)`) ;
+        le contrôle d'absence des mois non publiés et le scan anti-fuite examinent le dict rendu, tel qu'il
+        sera embarqué. Les tests l'enveloppent pour altérer le bloc public après sa préparation.
+    `indicateurs.calculs.lignes_projet(table, dernier)` (et `dernier_mois`, `base_projection`) : les
+        indicateurs publics sont calculés par ces fonctions, appelées par attribut de module
+        (`calculs.lignes_projet(...)`), sur la table restreinte aux mois publiés, puis contrôlés par
+        `controler_indicateurs` contre cette table. Les tests enveloppent `calculs.lignes_projet`.
+    Écriture des pages : chaque fichier temporaire est créé par `tempfile.mkstemp(dir=<dossier de la page>)`
+        et écrit par son descripteur ; chaque remplacement passe par `os.replace` (ou `Path.replace`, qui
+        l'appelle). Les deux sont appelés par attribut de module : les tests les remplacent pour simuler un
+        échec d'écriture (descripteur en lecture seule) ou de remplacement (OSError).
+    Rapport : une ligne `mois non publiés (version publique) : <AAAA-MM>, …` ou
+        `mois non publiés (version publique) : aucun`.
+
+Fichier de versions `src/indicateurs/site/vendor/versions.toml` :
+    [[bibliotheque]]
+    nom = "chart.js" | "chartjs-plugin-datalabels"
+    fichier = "<nom de la copie dans vendor/>"
+    version = "4.x.y" | "2.x.y" ; url = "https://…" ; date_publication = AAAA-MM-JJ ;
+    date_telechargement = AAAA-MM-JJ ; sha256 = "<64 hex>" ; insere_styles = true | false
+
+Feuille de style `style.css` : une couleur littérale (hexadécimale, `rgb(`, `hsl(`) n'est admise que dans la
+déclaration d'une des 16 variables de marque, de `--cdv-1` à `--cdv-9`, d'une variable `--neutre-…` (tons
+neutres de chaque thème) ou `--texte-sur-…` (deux couleurs de texte sur fond de marque).
 """
 
 from pathlib import Path

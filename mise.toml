@@ -38,7 +38,7 @@ find . -name '*.py' -not -path './scripts/*' -not -path './.venv/*' -not -path '
 uv run --quiet --with 'mypy>=2,<3' mypy --exclude '^scripts/(enf|synthese)\\.py$' ."""
 
 [tasks.generer]
-description = "Contrôle les sources (import_charges/, import_planif/, import_OBC/) et construit la table de faits et les indicateurs ; rapport sans nom (SPEC-0001, SPEC-0002)"
+description = "Contrôle les sources (import_charges/, import_planif/, import_OBC/), construit la table de faits et les indicateurs, puis écrit la page nominative et la page publique dans sortie/, tout ou rien ; rapport sans nom (SPEC-0001 à SPEC-0004)"
 run = "uv run python -m indicateurs --racine . --bascules config/bascules_pole.toml"
 
 [tasks.audit]

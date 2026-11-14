@@ -1,0 +1,484 @@
+/* Feuille de style du site (SPEC-0003 section 10, ECR-001, ECR-002).
+   Toute couleur dérive des 16 couleurs de marque, directement ou par color-mix(), sauf trois exceptions
+   écrites en valeurs littérales : la palette CDV (--cdv-1 à --cdv-9), les tons neutres d'interface de
+   chaque thème (--neutre-…) et les deux couleurs de texte sur fond de marque (--texte-sur-…).
+   Le thème suit le réglage du système (prefers-color-scheme), sans bouton de bascule ; les couleurs de
+   marque et la palette CDV sont les mêmes dans les deux thèmes. Aucune ressource externe. */
+
+:root {
+  /* 16 couleurs de marque, fixes quel que soit le thème. */
+  --jaune: #FBAA00;
+  --orange: #EE7326;
+  --rose-vif: #EA528E;
+  --violet: #A877B2;
+  --bordeaux: #B32340;
+  --bleu-petrole: #056B7D;
+  --vert-turquoise: #00A97A;
+  --bleu-fonce: #154389;
+  --bleu-moyen: #006FB8;
+  --bleu-acier: #7BA3D6;
+  --bleu-gris: #C9D7EC;
+  --vert-eau-clair: #41BCA0;
+  --taupe: #A89263;
+  --beige-dore: #BD9973;
+  --beige-rose: #DDB788;
+  --beige-clair: #E9DACA;
+
+  /* Palette CDV : neuf teintes pastel, indexées sur le numéro de CDV, identiques dans les deux thèmes. */
+  --cdv-1: #7E9BC7;
+  --cdv-2: #F5AE7E;
+  --cdv-3: #7FD4BD;
+  --cdv-4: #F4A0C2;
+  --cdv-5: #FDD37F;
+  --cdv-6: #CFB4D5;
+  --cdv-7: #7FB2BC;
+  --cdv-8: #D8909F;
+  --cdv-9: #BDD1EA;
+
+  /* Texte posé sur une couleur de marque, de groupe ou de CDV (choix par contraste WCAG, affichage.js). */
+  --texte-sur-fonce: #FFFFFF;
+  --texte-sur-clair: #1A1A1A;
+
+  /* Tons neutres d'interface, thème clair. */
+  --neutre-fond: #F7F7F5;
+  --neutre-surface: #FFFFFF;
+  --neutre-texte: #1A1A1A;
+  --neutre-texte-secondaire: #55544F;
+  --neutre-bordure: #DEDDD6;
+  --neutre-non-classe: #8C8C8C;
+
+  /* Rôles d'interface. */
+  --primaire: var(--bleu-fonce);
+  --secondaire: var(--bleu-moyen);
+  --survol: var(--bleu-acier);
+  --fond-alterne-1: var(--bleu-gris);
+  --fond-alterne-2: var(--beige-clair);
+  --serie-interne: var(--bleu-moyen);
+  --serie-at: var(--vert-turquoise);
+  --alerte: var(--bordeaux);
+
+  /* Palette des 14 groupes d'activité, dans l'ordre de la table de SPEC-0001 : chaque couleur de marque
+     autre que le bleu foncé et le bleu moyen, assombrie de 15 %. */
+  --groupe-1: color-mix(in srgb, var(--jaune) 85%, black);
+  --groupe-2: color-mix(in srgb, var(--orange) 85%, black);
+  --groupe-3: color-mix(in srgb, var(--rose-vif) 85%, black);
+  --groupe-4: color-mix(in srgb, var(--violet) 85%, black);
+  --groupe-5: color-mix(in srgb, var(--bordeaux) 85%, black);
+  --groupe-6: color-mix(in srgb, var(--bleu-petrole) 85%, black);
+  --groupe-7: color-mix(in srgb, var(--vert-turquoise) 85%, black);
+  --groupe-8: color-mix(in srgb, var(--bleu-acier) 85%, black);
+  --groupe-9: color-mix(in srgb, var(--bleu-gris) 85%, black);
+  --groupe-10: color-mix(in srgb, var(--vert-eau-clair) 85%, black);
+  --groupe-11: color-mix(in srgb, var(--taupe) 85%, black);
+  --groupe-12: color-mix(in srgb, var(--beige-dore) 85%, black);
+  --groupe-13: color-mix(in srgb, var(--beige-rose) 85%, black);
+  --groupe-14: color-mix(in srgb, var(--beige-clair) 85%, black);
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Tons neutres d'interface, thème sombre ; les couleurs de marque et la palette CDV ne changent pas. */
+    --neutre-fond: #141518;
+    --neutre-surface: #1E2024;
+    --neutre-texte: #ECECEA;
+    --neutre-texte-secondaire: #B4B3AD;
+    --neutre-bordure: #3A3C42;
+    --fond-alterne-1: color-mix(in srgb, var(--bleu-gris) 18%, var(--neutre-surface));
+    --fond-alterne-2: color-mix(in srgb, var(--beige-clair) 14%, var(--neutre-surface));
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--neutre-fond);
+  color: var(--neutre-texte);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* --- Coquille (ECR-001) --- */
+
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 24px;
+  background: var(--primaire);
+  color: var(--texte-sur-fonce);
+}
+
+.entete h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+
+.sous-titre {
+  margin: 4px 0 0;
+  color: color-mix(in srgb, var(--texte-sur-fonce) 85%, var(--primaire));
+}
+
+.bandeau-version {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 4px;
+  background: var(--bordeaux);
+  color: var(--texte-sur-fonce);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.application {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 0 24px 32px;
+}
+
+.message-etat {
+  margin: 24px;
+  padding: 16px 20px;
+  border-left: 4px solid var(--alerte);
+  background: var(--neutre-surface);
+}
+
+.navigation {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0;
+  border-bottom: 2px solid var(--neutre-bordure);
+}
+
+.entree-navigation {
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--neutre-texte);
+  font: inherit;
+  cursor: pointer;
+}
+
+.entree-navigation[aria-current="page"] {
+  border-bottom-color: var(--primaire);
+  color: var(--secondaire);
+  font-weight: 650;
+}
+
+.pied {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 16px 24px 32px;
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.85rem;
+}
+
+.pied h2 {
+  font-size: 1rem;
+  color: var(--neutre-texte);
+}
+
+.tableau-sources {
+  border-collapse: collapse;
+}
+
+.tableau-sources th,
+.tableau-sources td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--neutre-bordure);
+  text-align: left;
+}
+
+.tableau-sources code {
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+/* --- Vue Département (ECR-002) --- */
+
+.titre-vue {
+  margin: 8px 0 12px;
+  font-size: 1.25rem;
+  color: var(--secondaire);
+}
+
+.filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+
+.filtre {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.filtre label,
+.filtre-libelle {
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.85rem;
+}
+
+.filtre select {
+  min-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--neutre-bordure);
+  border-radius: 4px;
+  background: var(--neutre-surface);
+  color: var(--neutre-texte);
+  font: inherit;
+}
+
+.boutons {
+  display: flex;
+}
+
+.bouton-perimetre {
+  padding: 6px 12px;
+  border: 1px solid var(--secondaire);
+  background: var(--neutre-surface);
+  color: var(--secondaire);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bouton-perimetre + .bouton-perimetre {
+  border-left: 0;
+}
+
+.bouton-perimetre:hover {
+  background: color-mix(in srgb, var(--survol) 25%, var(--neutre-surface));
+}
+
+.bouton-perimetre[aria-pressed="true"] {
+  background: var(--secondaire);
+  color: var(--texte-sur-fonce);
+}
+
+.indication {
+  margin: 10px 0 0;
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.9rem;
+}
+
+.mention {
+  color: var(--bordeaux);
+  font-weight: 600;
+}
+
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.tuile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-top: 4px solid var(--secondaire);
+  border-radius: 4px;
+  background: var(--neutre-surface);
+}
+
+.tuile-libelle {
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.85rem;
+}
+
+.tuile-valeur {
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.graphiques {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+}
+
+.carte {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--neutre-bordure);
+  border-radius: 4px;
+  background: var(--neutre-surface);
+}
+
+.carte h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.graphique-cadre {
+  position: relative;
+  height: 320px;
+}
+
+.carte-parents .graphique-cadre {
+  height: 440px;
+}
+
+.total-graphique {
+  margin: 8px 0 0;
+  text-align: center;
+  font-weight: 600;
+}
+
+.message-barre {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-left: 4px solid var(--orange);
+  background: color-mix(in srgb, var(--orange) 12%, var(--neutre-surface));
+}
+
+.tableau-defilant {
+  overflow-x: auto;
+}
+
+.tableau-detail,
+.tableau-classement {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableau-detail th,
+.tableau-detail td,
+.tableau-classement th,
+.tableau-classement td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--neutre-bordure);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tableau-detail .nombre,
+.tableau-classement .nombre {
+  text-align: right;
+}
+
+.tableau-detail thead th,
+.tableau-classement thead th {
+  position: sticky;
+  top: 0;
+  background: var(--neutre-surface);
+  color: var(--neutre-texte-secondaire);
+  font-weight: 600;
+}
+
+.niveau-1 {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.niveau-1.surligne {
+  outline: 3px solid var(--orange);
+  outline-offset: -3px;
+}
+
+.niveau-2 {
+  background: var(--fond-alterne-1);
+}
+
+.niveau-2[aria-expanded] {
+  cursor: pointer;
+}
+
+.niveau-2 td:first-child {
+  padding-left: 28px;
+}
+
+.niveau-3 {
+  background: var(--fond-alterne-2);
+}
+
+.niveau-3 td:first-child {
+  padding-left: 48px;
+}
+
+.entete-niveau th {
+  background: var(--neutre-surface);
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.niveau-2 + .entete-niveau th:first-child,
+.entete-niveau[data-entete="3"] th:first-child {
+  padding-left: 48px;
+}
+
+.triable {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.triable[aria-sort="ascending"]::after {
+  content: " ▲";
+}
+
+.triable[aria-sort="descending"]::after {
+  content: " ▼";
+}
+
+.chevron {
+  display: inline-block;
+  width: 1.2em;
+}
+
+.alerte td {
+  background: color-mix(in srgb, var(--alerte) 14%, var(--neutre-surface));
+  color: var(--alerte);
+  font-weight: 650;
+}
+
+.vide td {
+  color: var(--neutre-texte-secondaire);
+  font-style: italic;
+  text-align: center;
+}
+
+[tabindex]:focus-visible {
+  outline: 2px solid var(--secondaire);
+  outline-offset: -2px;
+}
+
+.barre-repartition {
+  display: flex;
+  width: 220px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--neutre-bordure);
+}
+
+.barre-interne {
+  background: var(--serie-interne);
+}
+
+.barre-at {
+  background: var(--serie-at);
+}
+
+@media print {
+  .navigation,
+  .filtres {
+    display: none;
+  }
+}

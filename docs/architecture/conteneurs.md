@@ -1,13 +1,15 @@
 # Conteneurs
 
-Vue C4 de niveau 2 : de quoi DPT-INDICATEURS est fait, ce qu'il lit et ce qu'il produit. Elle décrit ce qui existe dans le code ([ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md), Conséquences). Vérifiée contre le code le 2026-11-13 (branche `chore/refonte-architecture`).
+Vue C4 de niveau 2 : de quoi DPT-INDICATEURS est fait, ce qu'il lit et ce qu'il produit. Elle décrit ce qui existe dans le code ([ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md), Conséquences). Vérifiée contre le code le 2026-11-14 (branche `feat/ingestion-sources`, implémentation de [SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md) et [SPEC-0004](../specs/0004-vue-departement.md), révisées par [ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md)).
 
-À ce jour, la génération n'écrit aucun fichier. Elle s'arrête à un objet `Resultat` en mémoire et à un rapport sur le terminal.
+La génération écrit deux pages HTML autonomes, une par version, dans `sortie/` ([ADR-0003](../decisions/0003-livrable-fichier-html-unique.md)). Elles ne sont écrites que si tous les contrôles passent, contrôle d'absence des mois non publiés et scan anti-fuite de la page publique compris. Chaque page embarque ses données, sa feuille de style, Chart.js, chartjs-plugin-datalabels, le moteur d'agrégation et le code d'affichage. Elle s'ouvre par double-clic, hors ligne.
 
 ```mermaid
 flowchart LR
-    analyste(["Analyste [personne]<br/>dépose les exports, lance la génération, lit le rapport"])
+    analyste(["Analyste [personne]<br/>dépose les exports, lance la génération, lit le rapport, diffuse les pages"])
     sciforma["Sciforma [progiciel, externe]<br/>produit les exports Excel"]
+    lecteur_nom(["Lecteur interne [personne]<br/>ouvre la page nominative"])
+    lecteur_pub(["Lecteur [personne]<br/>ouvre la page publique"])
 
     subgraph nominatif["Zone nominative : poste de l'analyste (données personnelles)"]
         direction LR
@@ -16,11 +18,19 @@ flowchart LR
             planif[("import_planif/ [xlsx]<br/>planification des projets")]
             obc[("import_OBC/ [xlsx]<br/>budget par objet de coût")]
             bascules[("config/bascules_pole.toml [TOML, hors dépôt]<br/>bascules de pôle, désigne des personnes")]
+            exceptions[("config/exceptions_antifuite.toml [TOML, hors dépôt]<br/>mots de nom exceptés du scan")]
         end
+        site[("src/indicateurs/site/ [HTML, CSS, JS, versionnés]<br/>gabarit, style, moteur, affichage, bibliothèques vendorisées")]
         tache["Tâche generer [mise]<br/>lance uv run python -m indicateurs"]
-        generation["Génération indicateurs [Python 3.15, openpyxl]<br/>applique toutes les règles, contrôle, construit Resultat en mémoire"]
-        stdout["Sortie standard [texte]<br/>rapport d'exécution sans nom"]
+        generation["Génération indicateurs [Python 3.15, openpyxl]<br/>règles, contrôles, composition publique, assemblage, contrôle d'absence, scan anti-fuite"]
+        stdout["Sortie standard [texte]<br/>rapport sans nom, pages écrites, traces des exceptions"]
         stderr["Sortie d'erreur [texte]<br/>avertissements et erreurs bloquantes, masqués"]
+        page_nom[("sortie/nominatif/Indicateurs_ARCH_AAAA-MM_NOMINATIF.html [HTML autonome, ignoré par git]")]
+    end
+
+    subgraph diffusion["Diffusion : hors du poste"]
+        page_pub[("sortie/public/Indicateurs_ARCH_AAAA-MM_PUBLIC.html [HTML autonome, ignoré par git]<br/>table agrégée, sans nom ni identifiant, mois publiés seulement")]
+        navigateur["Navigateur [Chart.js 4, moteur.js, affichage.js]<br/>décode, agrège et affiche, hors ligne"]
     end
 
     analyste -->|"exporte [interface Sciforma]"| sciforma
@@ -31,32 +41,45 @@ flowchart LR
     generation -->|"lit [fichier, openpyxl]"| planif
     generation -->|"lit [fichier, openpyxl]"| obc
     generation -->|"lit [fichier, tomllib]"| bascules
+    generation -->|"lit [fichier, tomllib]"| exceptions
+    generation -->|"lit et vérifie les empreintes [fichier]"| site
     generation -->|"écrit le rapport [flux texte]"| stdout
     generation -->|"écrit avertissements et erreurs [flux texte]"| stderr
+    generation -->|"écrit, tout ou rien, renommée en second [fichier temporaire puis renommage]"| page_nom
+    generation -->|"écrit, tout ou rien, renommée en premier [fichier temporaire puis renommage]"| page_pub
     analyste -->|"lit [terminal]"| stdout
+    lecteur_nom -->|"ouvre [file://]"| page_nom
+    lecteur_pub -->|"ouvre [file://]"| page_pub
+    page_nom -->|"exécute"| navigateur
+    page_pub -->|"exécute"| navigateur
 
     classDef externe fill:#eeeeee,stroke:#666666,color:#333333
     class sciforma externe
 ```
 
-**Légende.** Rectangles arrondis : personnes. Cylindres : fichiers lus. Gris : système externe. Les flèches vont dans le sens de l'appel : la génération *lit* les sources. Le `subgraph` « Zone nominative » marque la frontière de confidentialité : tout ce qu'il contient reste sur le poste de l'analyste.
+**Légende.** Rectangles arrondis : personnes. Cylindres : fichiers lus ou écrits. Gris : système externe. Les flèches vont dans le sens de l'appel : la génération *lit* les sources et *écrit* les pages. Le `subgraph` « Zone nominative » marque la frontière de confidentialité : tout ce qu'il contient reste sur le poste de l'analyste ou n'est remis qu'à des lecteurs internes. La page publique est la seule sortie prévue pour une diffusion large. Le navigateur figure deux fois dans la réalité, une par page : chaque page porte son propre code.
 
 ## Éléments
 
 | Élément | Technologie | Responsabilité | Code ou emplacement | Justification |
 |---|---|---|---|---|
-| Analyste | personne | Exporte depuis Sciforma, dépose les fichiers, maintient la table des bascules, lance la génération | — | [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md) |
+| Analyste | personne | Exporte depuis Sciforma, dépose les fichiers, maintient la table des bascules et la liste d'exceptions, lance la génération, diffuse les pages | — | [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md), [SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md) |
 | Sciforma | progiciel externe | Source des exports Excel | hors du système | [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md) |
 | `import_charges/`, `import_planif/`, `import_OBC/` | dossiers de `.xlsx` | Exports déposés ; le plus récent de chaque dossier est retenu | racine du dépôt (option `--racine`), ignorés par git (`.gitignore` : `import_*/`) | [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md) |
 | `config/bascules_pole.toml` | TOML | Règles de bascule de pôle ; désigne des collaborateurs | hors dépôt (`.gitignore`) ; exemple synthétique versionné : `config/bascules_pole.exemple.toml` | [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md), [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md) |
-| Tâche `generer` | mise | Point d'entrée : `uv run python -m indicateurs --racine . --bascules config/bascules_pole.toml` | `mise.toml` | [ADR-0001](../decisions/0001-mise-point-d-entree.md) |
-| Génération `indicateurs` | Python 3.15, openpyxl, bibliothèque standard (`tomllib`, `zipfile`, `hashlib`) | Seule couche porteuse de règles métier : sélectionne et contrôle les sources, construit la table de faits, le budget OBC et les indicateurs indépendants des filtres, applique les contrôles bloquants ; rend un `Resultat` en mémoire (table, budget, indicateurs, rapport) | `src/indicateurs/` | [ADR-0000](../decisions/0000-stack-technique.md), [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md) |
-| Sortie standard | texte | Rapport d'exécution, sans nom ni identifiant ; code de sortie 0 | `src/indicateurs/commande.py` (`ecrire_rapport`) | SRV-005, [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md) |
-| Sortie d'erreur | texte | `Avertissement : …` au fil de l'eau, `Erreur : …` puis code de sortie 1 ; libellés citant une personne masqués | `src/indicateurs/commande.py` (`main`), `src/indicateurs/masquage.py` | SRV-005, [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md) |
+| `config/exceptions_antifuite.toml` | TOML, une clé `mots_exceptes` | Mots de nom qui sont aussi des mots courants, exceptés de la recherche par mot du scan ; absent : liste vide | hors dépôt (`.gitignore`, règle `deny`, hook `protect-donnees.sh`) ; exemple fictif versionné : `config/exceptions_antifuite.exemple.toml` | [SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md) section 7, menaces M-23, M-24 |
+| Sources du site | HTML (`string.Template`), CSS, JS (scripts classiques), copies vendorisées | Gabarit unique des deux versions, feuille de style (charte), moteur d'agrégation, affichage, Chart.js 4.6.1 et chartjs-plugin-datalabels 2.2.0 avec leur fichier de versions (empreintes SHA-256, constat `insere_styles`) | `src/indicateurs/site/` (`gabarit.html`, `style.css`, `moteur.js`, `affichage.js`, `vendor/`, `vendor/versions.toml`) | [ADR-0003](../decisions/0003-livrable-fichier-html-unique.md), [SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md) section 6, M-20 |
+| Tâche `generer` | mise | Point d'entrée : `uv run python -m indicateurs --racine . --bascules config/bascules_pole.toml`, jamais `--sortie` (M-26) | `mise.toml` | [ADR-0001](../decisions/0001-mise-point-d-entree.md) |
+| Génération `indicateurs` | Python 3.15, openpyxl, bibliothèque standard (`tomllib`, `zipfile`, `hashlib`, `json`, `string`) | Seule couche porteuse de règles métier : sélectionne et contrôle les sources, construit la table de faits, le budget OBC et les indicateurs ; compose la table publique agrégée (mois non publiés écartés) et recalcule les indicateurs publics sur les mois publiés ; calcule les colonnes d'affichage ; assemble, contrôle et écrit les deux pages | `src/indicateurs/` | [ADR-0000](../decisions/0000-stack-technique.md), [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md) |
+| Sortie standard | texte | Rapport d'exécution sans nom ni identifiant ; pages écrites (chemin, taille, SHA-256) ; mois non publiés de la version publique ; traces de la liste d'exceptions (nombre d'entrées, SHA-256, correspondances neutralisées) ; code de sortie 0 | `src/indicateurs/commande.py` (`ecrire_rapport`), `src/indicateurs/livrables.py` (`lignes_rapport`) | SRV-005, SRV-010 |
+| Sortie d'erreur | texte | `Avertissement : …` au fil de l'eau (page de plus de 10 Mo comprise), `Erreur : …` puis code de sortie 1 ; libellés citant une personne masqués ; le scan ne cite jamais le terme trouvé | `src/indicateurs/commande.py` (`main`), `src/indicateurs/masquage.py`, `src/indicateurs/antifuite.py` | SRV-005, SRV-009 |
+| Page nominative | HTML autonome (CSS, JS, données intégrés) | Table de faits complète, indicateurs, budget OBC, noms des fichiers sources ; bandeau « NOMINATIF — usage interne » ; classement et niveau collaborateur de la Vue Département | `sortie/nominatif/Indicateurs_ARCH_<AAAA-MM>_NOMINATIF.html`, ignoré par git (`/sortie/`) | [SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md), M-18, M-21 |
+| Page publique | HTML autonome | Table agrégée sans `id_collaborateur`, `nom` ni `est_prestataire`, petits pôles regroupés mois par mois, effectifs précalculés ; mois où le département compte moins de 3 collaborateurs absents (table, effectifs, indicateurs, période) et listés sous « Mois non publiés » ; indicateurs calculés sur les seuls mois publiés ; ni classement, ni niveau collaborateur, ni nom de fichier source | `sortie/public/Indicateurs_ARCH_<AAAA-MM>_PUBLIC.html`, ignoré par git | [ADR-0004](../decisions/0004-version-publique-agregee.md), [ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md), M-15, M-17 |
+| Navigateur | Chart.js 4.6.1, chartjs-plugin-datalabels 2.2.0, `moteur.js`, `affichage.js` | Décode le bloc de données (SRV-012), agrège sans règle métier (SRV-011), affiche la coquille et la Vue Département ; aucune requête réseau (politique de sécurité de contenu) | code intégré dans chaque page | [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md), [ADR-0005](../decisions/0005-test-de-l-affichage-par-faux-dom.md) |
 
 ### Modules de la génération et services
 
-La capacité [Sources et table de faits](../capacites/sources-et-table-de-faits.md) définit les services. `generation.generer` les enchaîne dans cet ordre et `commande.main` les expose. Il n'y a pas de vue Composants séparée : l'enchaînement est linéaire et tient dans `src/indicateurs/generation.py`.
+Les capacités [Sources et table de faits](../capacites/sources-et-table-de-faits.md) et [Restitution des indicateurs](../capacites/restitution-des-indicateurs.md) définissent les services. `commande.main` enchaîne `generation.generer` (SRV-001 à SRV-004, contrôles) puis `livrables.generer_livrables` (SRV-006 à SRV-010). Il n'y a pas de vue Composants séparée : l'enchaînement reste linéaire.
 
 | Service | Modules | Rôle |
 |---|---|---|
@@ -65,18 +88,27 @@ La capacité [Sources et table de faits](../capacites/sources-et-table-de-faits.
 | SRV-003 Lire le budget OBC | `budget.py` | Budget interne, AT et total par objet de coût |
 | SRV-004 Calculer les indicateurs indépendants des filtres | `calculs.py`, `planif.py`, `controles.py` (`controler_indicateurs`) | Dernier mois, lignes projet et alertes, planif « sans aucune saisie », base de projection OBC |
 | SRV-005 Contrôler les sources (commande) | `commande.py`, `__main__.py` | Arguments, rapport sur la sortie standard, messages sur la sortie d'erreur, code de sortie |
+| SRV-006 Composer les données publiques | `publique.py` | Mois non publiés (département sous `k` = 3) écartés en premier ; libellé public de pôle (code, `Autres pôles` ou vide, seuil `k` par mois), agrégation, effectifs précalculés ; contrôle d'égalité des totaux des mois publiés ; indicateurs publics recalculés par SRV-004 (`calculs.py`, `controler_indicateurs`) sur la table restreinte aux mois publiés |
+| SRV-007 Préparer les données embarquées | `embarque.py` | Colonnes d'affichage (`regroupement_departement`, `ordre_regroupement`, `ordre_parent`), encodage par dictionnaires, métadonnées (version publique : période des mois publiés, `mois_non_publies`), bloc JSON neutralisé (`<`, `>`, `&`, U+2028, U+2029) |
+| SRV-008 Assembler une page | `livrables.py` (`lire_site`, `assembler`, `politique_securite`) | Vérification des empreintes des bibliothèques, gabarit, politique de sécurité de contenu (empreintes des scripts et du bloc `<style>`) |
+| SRV-009 Contrôler la page publique | `absence.py`, `antifuite.py` | Contrôle d'absence des mois non publiés dans le bloc public tel qu'embarqué, indépendant de la composition (`absence.py`) ; liste d'exceptions validée ; scan du texte final par zones : recherche complète dans le gabarit hors `<style>`, les valeurs décodées et les métadonnées hors empreintes ; noms complets et identifiants seuls dans le code intégré, le bloc `<style>`, la politique de sécurité de contenu au format de l'outil et les empreintes SHA-256 (`antifuite.py`) |
+| SRV-010 Générer les livrables (commande) | `livrables.py` (`preparer`, `ecrire`, `generer_livrables`, `lignes_rapport`), `commande.py` | Tout ou rien : fichiers temporaires écrits, puis renommage de la page publique en premier ; droits `0644` ; avertissement de taille ; lignes de rapport (mois non publiés compris) |
+| SRV-011 Agréger la table (moteur JS) | `src/indicateurs/site/moteur.js` | Filtrer, regrouper, sommer, compter les distincts ; aucune règle métier |
+| SRV-012 Décoder les données embarquées (JS) | `src/indicateurs/site/affichage.js` (`decoder`, `decoderTable`) | Bloc JSON → table décodée ; état « données illisibles » de la coquille |
+| *(affichage)* | `src/indicateurs/site/affichage.js` | Formats, couleurs, modèle de vue de la Vue Département (fonctions pures), couche DOM sans balisage interprété ([ECR-001](../ecrans/ECR-001-coquille-du-site.md), [ECR-002](../ecrans/ECR-002-vue-departement.md)) |
+| *(non-régression croisée)* | `reference.py` | Jeu synthétique et agrégats attendus du moteur JS, écrits dans `tests/js/donnees/reference_croisee.json` |
 | *(transverse)* | `classeurs.py`, `masquage.py`, `modele.py`, `generation.py` | Accès aux cellules et contrôle des formules ; masquage des libellés qui citent un collaborateur ; types partagés (`LigneFaits`, `Resultat`, `Rapport`, `ErreurBloquante`) ; orchestration |
 
 ## Frontière de confidentialité
 
-- **Nominatif** : les exports, la table des bascules et le `Resultat` en mémoire (colonnes `id_collaborateur` et `nom` de `LigneFaits`) restent sur le poste de l'analyste, hors dépôt git.
-- **Sorties de la commande** : elles sont déjà sans nom ni identifiant (SRV-005, `masquage.py`), parce qu'un agent IA peut les lire (limite L3 du [modèle de menaces](../securite/menaces.md)).
-- **Diffusion** : la diffusion hors du poste (fichier HTML nominatif et version publique sans nom, limite L5) est décidée par [ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md) et [ADR-0003](../decisions/0003-livrable-fichier-html-unique.md), mais elle n'est pas encore codée. Elle entrera dans cette vue avec son code. La composition de la version publique reste à décider : voir la menace M-15 du [modèle de menaces](../securite/menaces.md).
+- **Nominatif** : les exports, la table des bascules, la liste d'exceptions, le `Resultat` en mémoire (colonnes `id_collaborateur` et `nom` de `LigneFaits`) et la page nominative restent sur le poste de l'analyste ou chez des lecteurs internes, hors dépôt git (`/sortie/`, `config/*.toml` réels ignorés).
+- **Sorties de la commande** : elles sont sans nom ni identifiant (SRV-005, `masquage.py`) et ne citent aucune entrée de la liste d'exceptions (SRV-009), parce qu'un agent IA peut les lire (limite L3 du [modèle de menaces](../securite/menaces.md)).
+- **Diffusion (limite L5)** : la page publique ne contient ni colonne nominative ni `est_prestataire` ; ses lignes sont agrégées et les petits pôles regroupés mois par mois ([ADR-0004](../decisions/0004-version-publique-agregee.md)). Un mois où le département compte moins de 3 collaborateurs n'y est pas publié ([ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md)). Elle n'est écrite que si le contrôle d'absence ne trouve aucune donnée d'un tel mois et si le scan anti-fuite ne trouve aucun nom, mot de nom, identifiant ni trigramme de prestataire ; sinon aucune des deux pages n'est écrite. Les deux pages portent une politique de sécurité de contenu sans `connect-src` ni ressource externe : le code intégré ne peut rien envoyer hors du poste du lecteur.
+- **Version d'une page** : dossier, nom de fichier, titre et bandeau la distinguent (M-18) ; le champ `version` du bloc de données pilote l'affichage conditionnel.
 
 ## Points à confirmer
 
 - **Origine du budget OBC** : l'onglet lu par `charges.py` et `planif.py` s'appelle `Sciforma`, mais le code ne dit pas si l'export de `import_OBC/` provient aussi de Sciforma.
-- **Dossier de sortie des HTML** : il n'est pas défini. `.gitignore` n'ignore que `/Indicateurs_*.html` et `site/data_*.js` (menace M-21).
-- **Emplacement du gabarit et des ressources** dans le dépôt, et sort de l'ancien `site/` : à fixer par la spec du squelette du site.
+- **Sort de l'ancien `site/`** : il reste une référence d'apparence jusqu'à la fin de la refonte ([ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md)) ; il n'est plus lu par la génération.
 - **Plateforme des utilisateurs** (postes Windows, Edge ou Chrome, lanceur double-clic) : hypothèse de l'[ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md), décision différée.
 - **Exports PowerPoint, Excel et export individuel** : non représentés, ce sont des décisions différées de l'[ADR-0002](../decisions/0002-refonte-table-de-faits-python-et-site-statique.md).

@@ -28,11 +28,14 @@ from fabriques import (
     lancer,
     octets_pseudo_aleatoires,
     produire,
+    rapport_sans_pages,
     regle,
     saisie,
+    sans_page_ecrite,
     sans_trace_python,
     texte_bascules,
 )
+from fabriques_site import renforts
 
 MARQUEUR = "[libellé masqué : contient un nom]"
 
@@ -70,13 +73,17 @@ def test_parent_non_classe_citant_une_personne_masque(
     saisies = [
         *Jeu().saisies,
         saisie(MARTIN, pole="A.5.0.0", parent=libelle, jh_interne=0.75),
+        # Deux collaborateurs fictifs de plus en 2026-09 : le mois du Parent nominatif est publié
+        # (ADR-0006, k = 3) et le Parent entre dans la page publique, où le scan doit l'arrêter.
+        *renforts(["2026-09"]),
     ]
     chemins = construire(Jeu(saisies=saisies), tmp_path / "sources")
 
-    execution = lancer(chemins)
+    # Rapport tel que la commande l'écrit, sans passer par l'écriture des pages : depuis SPEC-0003, le
+    # scan anti-fuite de la page publique arrête la commande sur ce jeu (CA-26, CA-27).
+    execution = rapport_sans_pages(chemins)
     rapport = produire(chemins).rapport
 
-    assert execution.code == 0
     masques = [p for p in rapport.parents_non_classes if p.libelle == MARQUEUR]
     assert len(masques) == 1
     assert masques[0].lignes == 1
@@ -85,6 +92,13 @@ def test_parent_non_classe_citant_une_personne_masque(
     assert MARQUEUR in execution.sortie
     assert contient_nombre(execution.sortie, 0.75)
     assert "RAF Exemple" in execution.sortie  # un libellé sans nom reste en clair
+
+    # SPEC-0003 : la commande s'arrête sans écrire de page et sans citer le nom en clair.
+    commande = lancer(chemins)
+    assert commande.code != 0
+    assert sans_page_ecrite(chemins)
+    assert libelle not in commande.tout
+    assert fuites(commande.tout) == []
 
 
 # SPEC-0001 CA-48
