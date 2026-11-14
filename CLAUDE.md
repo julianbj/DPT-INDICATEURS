@@ -9,6 +9,8 @@ Python 3.15 avec uv, ruff, mypy et pytest (ADR-0000).
 Briques structurantes :
 - Architecture de la refonte : règles métier en Python (openpyxl), table de faits embarquée dans un HTML statique généré par gabarit (bibliothèque standard), moteur d'agrégation JS sans règle métier, Chart.js + chartjs-plugin-datalabels vendorisés et épinglés, tests JS par `node --test` sans npm (ADR-0002).
 - Livrable : un fichier HTML unique et autonome par version, nominative et publique (ADR-0003).
+- Version publique agrégée : petits pôles regroupés (k = 3 par pôle et par mois), scan anti-fuite bloquant par mot entier (ADR-0004).
+- Tests de l'affichage : fonctions pures et faux DOM écrit à la main sous `node --test`, sans npm (ADR-0005).
 <!-- Ajoute « brique (ADR-NNNN) » ci-dessus à chaque ADR accepté : runtime, framework web, base de données, sérialisation, erreurs, observabilité. -->
 
 - Toute brique structurante absente de cette liste demande un ADR (agent `architect`) avant d'être ajoutée.

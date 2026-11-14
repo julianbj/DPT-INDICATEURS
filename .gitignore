@@ -44,3 +44,5 @@ Export_*/
 site/data_*.js
 /Indicateurs_*.html
 config/bascules_pole.toml
+config/exceptions_antifuite.toml
+/sortie/
