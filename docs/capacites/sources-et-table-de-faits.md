@@ -13,7 +13,7 @@ Lire les trois exports Excel du département (charges Sciforma, planification, b
 - Budget annuel validé par objet de coût.
 - Indicateurs indépendants des filtres : lignes projet et leurs saisies, alertes, liste planif « sans aucune saisie », base de projection OBC.
 - Contrôles de cohérence bloquants et rapport d'exécution.
-- Hors de cette capacité : la page HTML, sa version publique et le scan anti-fuite des noms (capacité de restitution, à créer avec la spec du squelette du site), le moteur d'agrégation JS, les exports.
+- Hors de cette capacité : la page HTML, sa version publique, le scan anti-fuite des noms et le moteur d'agrégation JS (capacité [Restitution des indicateurs](restitution-des-indicateurs.md)), les exports.
 
 ## Services
 Services Python appelés par la commande de génération (tâche `mise run generer`). Les contrats détaillés vivent dans le code (`src/indicateurs/`) et dans [SPEC-0001](../specs/0001-lecture-des-sources-et-table-de-faits.md) et [SPEC-0002](../specs/0002-indicateurs-independants-des-filtres.md).
