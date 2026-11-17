@@ -1,4 +1,4 @@
-# Tests JS du site (SPEC-0003, SPEC-0004) — interface attendue
+# Tests JS du site (SPEC-0003, SPEC-0004, SPEC-0005) — interface attendue
 
 Ces tests ont été écrits depuis les specs et les fiches d'écran ([ECR-001](../../docs/ecrans/ECR-001-coquille-du-site.md), [ECR-002](../../docs/ecrans/ECR-002-vue-departement.md)), avant le code. Ils tournent sous `node --test` (`mise run test:js`), sans npm ni dépendance ([ADR-0002](../../docs/decisions/0002-refonte-table-de-faits-python-et-site-statique.md), [ADR-0005](../../docs/decisions/0005-test-de-l-affichage-par-faux-dom.md)). L'interface ci-dessous est celle que les tests appellent : à implémenter telle quelle.
 
@@ -10,6 +10,7 @@ Ne pas modifier les fichiers `*.test.js` pour les faire passer. Le faux DOM (`fa
 |---|---|
 | `faux_dom.js` | faux DOM minimal écrit à la main ; aides `choisir`, `cliquer`, `serialiser`, `visibles`, `texte` |
 | `double_chart.js` | double de Chart.js et de chartjs-plugin-datalabels : enregistre les graphiques, déclenche les clics de barre et de légende |
+| `vue_cdv.test.js`, `navigation_cdv.test.js` | Vue CDV (SPEC-0005, [ECR-003](../../docs/ecrans/ECR-003-vue-cdv.md)) : modèle de vue, puis couche DOM (ECR-003 RN-1 à RN-10, ECR-001 RN-2 révisée) |
 | `regression_theme.test.js` | régression : textes des graphiques illisibles en thème sombre (thème injecté par `document.defaultView`) |
 | `outils.js` | chargement des scripts du site, horloge injectée, lignes synthétiques, encodage d'un bloc, formats attendus |
 | `donnees/reference_croisee.json` | fichier de référence croisée Python→JS, **produit par Python** (`indicateurs.reference.reference_croisee()`), versionné (SPEC-0003 CA-35, CA-36) ; à régénérer depuis la racine du dépôt par `uv run python -m indicateurs.reference` après une modification du jeu synthétique, des requêtes ou de l'encodage (le test pytest `test_fichier_de_reference_a_jour` échoue tant qu'il est périmé) |
@@ -110,7 +111,7 @@ Points d'accroche lus par les tests :
 |---|---|
 | période de l'en-tête | `#sous-titre` |
 | mention des mois non publiés | texte visible dans `header` |
-| entrée de navigation | `nav [data-vue]` ; entrée active : `aria-current="page"` |
+| entrée de navigation | `nav [data-vue]` (`data-vue="departement"`, puis `data-vue="cdv"` depuis SPEC-0005) ; entrée active : `aria-current="page"` |
 | contenu de la Vue Département | `[data-vue-contenu="departement"]` |
 | filtres Période, Pôle OGUR | `select[data-filtre="periode"]`, `select[data-filtre="pole"]` ; option « tous » : `value=""` |
 | périmètre de regroupements | `button[data-perimetre="tous" \| "cdv" \| "hors_cdv"]` ; actif : `aria-pressed="true"` |
@@ -122,3 +123,64 @@ Points d'accroche lus par les tests :
 | classement | `[data-section="classement"] tr[data-collaborateur="<id>"]` |
 
 Les messages (données illisibles, ligne non visible, sélection vide, écart de cohérence) sont cherchés par leur texte. Un élément masqué (`hidden` ou `style.display = "none"`) compte comme absent.
+
+## Vue CDV (SPEC-0005, ECR-003) — ajouts à l'interface
+
+Fixés par les tests `vue_cdv.test.js` et `navigation_cdv.test.js`, écrits avant le code, sur le modèle de la Vue Département.
+
+### Données
+
+La table embarquée porte, dans les deux versions, la colonne d'affichage `libelle_activite` (SPEC-0005 section 8, calculée en Python, encodée par dictionnaire). Les lignes synthétiques des tests la fournissent : `ligne()` et `lignePublique()` de `outils.js` la posent toujours (valeur fournie, sinon déduite d'`activite` et de `code_projet` selon la règle de la section 8), et `encoderTable()` / `bloc()` l'encodent par dictionnaire ; le décodage (SRV-012) peut donc l'exiger. Le JS du site ne la recalcule jamais.
+
+### Modèle de la Vue CDV (fonctions pures)
+
+- `etatInitialCdv() → { periode: null, pole: null, perimetre: "tous", regroupements: "cdv", deplies: [], tri: {} }` ;
+  `perimetre` : `"tous" | "projets" | "hors_projets"` ; `regroupements` : `"tous" | "cdv" | "hors_cdv"` ; `deplies` : `[parent]` (bloc) ou `[parent, activite]` (activité) ; `tri` : `{ "2" | "3": { colonne, sens: "asc" | "desc" } }`, absent = Total JH décroissant. Colonnes triables : niveau 2 `code`, `activite` (ordre de `libelle_activite`), `nature`, `objet_cout`, `effectif` (nominatif seulement), `jh_interne`, `jh_at`, `total` ; niveau 3 `nom`, `pole`, `jh_interne`, `jh_at`, `total`.
+- `modeleCdv(donnees, etat, moteur) → modele` :
+
+```
+modele.filtres.periode, modele.filtres.pole : [{ valeur: null | string, libelle }]   (identiques à la Vue Département)
+modele.indication : string ; modele.mention_cumul_partiel : string | null
+modele.tuiles   : { activites, regroupements, jh_interne, jh_at, total_jh }   (chaînes affichées)
+modele.libelles : { activites, regroupements, jh_interne, jh_at, total_jh }   (« Projets distincts », « Total JH (projets) »…)
+modele.parents  : { barres: [{ parent, jh_interne, jh_at }] }                 (graphique JH par CDV, ordre ordre_parent)
+modele.repartition : { parts: [{ parent, cdv, total, etiquette: bool, couleur }], total,
+                       legende: "X JH représentées", contexte: "<périmètre> · <mois>[ · pôle <pôle>]" }
+modele.focus : { socles: n, autres: n, couleurs: { socles, autres }, legende: [string, string] | null, message: string | null }
+modele.evolution : { axe: [{ parent, libelle: "CDV <n>" }],
+                     series: [{ annee_mois, libelle, couleur: "#RRGGBB", valeurs: [n par entrée de l'axe], infobulles: [texte par entrée de l'axe] }],
+                     etiquettes: bool }
+modele.tableau : { mois: [AAAA-MM], message: string | null, alerte: string | null, blocs: [bloc] }
+  bloc       : { cle (= parent), badge: "CDV" | "Transverse", resume ("X JH — N activité(s)" | "… projet(s)"),
+                 jh_interne, jh_at, total, fond, texte, deplie, alerte, activites: null | [activite] }
+  activite   : { cle (= activite), code, activite (= libelle_activite), nature, objet_cout, effectif (texte, « — » en public),
+                 jh_interne, jh_at, total, mois: { AAAA-MM: texte }, depliable, deplie, alerte, collaborateurs: null | [collaborateur] }
+  collaborateur : { id_collaborateur, nom, pole, jh_interne, jh_at, total, mois }
+```
+
+Les `jh_*`, `total`, `socles`, `autres` et `valeurs` sont des nombres ; les autres valeurs affichées sont des textes. Couleurs : une part de CDV vaut `var(--cdv-n)` ou sa valeur hexadécimale, le ton neutre est celui de « Non classé » (`couleurGroupe("Non classé")`) ou une variable `--neutre-…` ; le fond d'un bloc de CDV vaut `var(--cdv-n)`, celui d'un bloc transverse le fond de son groupe dans la Vue Département.
+
+**Contrôle de cohérence (CA-28).** Les tests remplacent le moteur par un double qui fausse le premier groupe des requêtes d'un niveau. Chaque niveau du détail prend donc ses totaux dans sa propre requête : niveau 1, `regrouper` contient `parent` sans `activite` ni `id_collaborateur` ; niveau 2, `activite` sans `id_collaborateur` ; niveau 3, `id_collaborateur` (`annee_mois` peut s'y ajouter). Le total de la sélection vient de `resultat.total`, ou d'une requête sans `regrouper`.
+
+- `ciblePart(modele, rang) → { cle } | { message }` : clic sur la part de rang `rang` de `modele.repartition.parts` ;
+- `cibleBarreCdv(modele, rang) → { cle } | { message }` : clic sur la barre de rang `rang` de `modele.parents.barres`.
+
+### Couche DOM
+
+`demarrer` rend les deux entrées de navigation et la Vue Département. La Vue CDV s'affiche au clic sur son entrée. Une seule vue est visible à la fois ; l'autre est masquée (`hidden` ou `display: none`) ou retirée. Une vue retrouve son état quand on y revient (ECR-001 RN-2). Les tests cherchent les éléments **dans** le conteneur de la vue affichée.
+
+| Élément | Sélecteur (dans `[data-vue-contenu="cdv"]`) |
+|---|---|
+| contenu de la Vue CDV | `[data-vue-contenu="cdv"]` |
+| filtres Période, Pôle OGUR | `select[data-filtre="periode"]`, `select[data-filtre="pole"]` ; option « tous » : `value=""` |
+| périmètre | `button[data-perimetre="tous" \| "projets" \| "hors_projets"]` ; actif : `aria-pressed="true"` |
+| regroupements | `button[data-regroupements="tous" \| "cdv" \| "hors_cdv"]` ; actif : `aria-pressed="true"` |
+| indication, mention de cumul partiel | `[data-indication]`, `[data-mention-cumul]` |
+| tuile | `[data-tuile="activites" \| "regroupements" \| "jh_interne" \| "jh_at" \| "total_jh"]`, valeur `[data-valeur]`, libellé `[data-libelle]` |
+| graphiques | `canvas[data-graphique="jh_par_cdv" \| "repartition_cdv" \| "focus_cdv8" \| "evolution_cdv"]` ; libellés de `jh_par_cdv` et de `repartition_cdv` = valeurs de `parent` ; `focus_cdv8` : libellé `CDV 8`, séries `Socles` et `Autres activités` (couleurs hexadécimales sur le canvas) ; clic sur une barre ou une part : `options.onClick` |
+| en-tête de bloc | `[data-niveau="1"][data-cle="<parent>"]` ; déplié : `aria-expanded="true"` ; surligné : classe `surligne` ; défilement : `scrollIntoView` |
+| activité | `tr[data-niveau="2"][data-cle="<activite>"]` ; chevron (nominatif seulement) : `[data-chevron]` dans la ligne |
+| collaborateur | `tr[data-niveau="3"][data-cle="<id_collaborateur>"]` (nominatif seulement, absent du HTML public) |
+| en-têtes du détail | `tr[data-entete="2" \| "3"] th[data-colonne="<colonne>"]` pour chaque colonne, `data-tri="<colonne>"` en plus si elle est triable ; colonnes de mois : `th[data-mois="AAAA-MM"]`, sans `data-tri` ; en public, `th[data-colonne="effectif"]` sans `data-tri` |
+
+Les messages (sélection vide, Focus vide, CDV non visible, écart de cohérence) et les titres suffixés (« JH par CDV (projets) », « Détail par CDV (projets) ») sont cherchés par leur texte.

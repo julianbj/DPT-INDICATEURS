@@ -1,15 +1,19 @@
 'use strict';
-// Affichage du site (SPEC-0003, SPEC-0004 ; fiches ECR-001 et ECR-002). Script classique, sans import ni
-// export ES : variable globale AffichageIndicateurs dans la page, require sous Node (tests, ADR-0005).
+// Affichage du site (SPEC-0003, SPEC-0004, SPEC-0005 ; fiches ECR-001, ECR-002 et ECR-003). Script
+// classique, sans import ni export ES : variable globale AffichageIndicateurs dans la page, require sous Node
+// (tests, ADR-0005).
 //
 // - SRV-012 : décodage du bloc de données ;
 // - formats et couleurs (SPEC-0003 section 10), connus ici pour l'affichage seulement ;
-// - modèle de la Vue Département : fonctions pures, le moteur d'agrégation (SRV-011) est injecté ;
+// - modèles de la Vue Département et de la Vue CDV : fonctions pures, le moteur d'agrégation (SRV-011) est
+//   injecté ;
 // - couche DOM : crée des nœuds et pose du texte (textContent), jamais de balisage interprété (M-16) ;
-//   les styles ne passent que par element.style (M-25).
+//   les styles ne passent que par element.style (M-25). Chaque vue garde son état quand on la quitte
+//   (ECR-001 RN-2).
 //
-// Aucune règle métier : la clé de regroupement et les rangs d'affichage sont calculés en Python
-// (colonnes regroupement_departement, ordre_regroupement, ordre_parent).
+// Aucune règle métier : la clé de regroupement, les rangs d'affichage et le libellé d'activité sans code
+// projet sont calculés en Python (colonnes regroupement_departement, ordre_regroupement, ordre_parent,
+// libelle_activite), comme la CDV, le code projet et le socle d'une ligne (cdv, code_projet, socle).
 
 (function (racine) {
   // --- Libellés ----------------------------------------------------------------------------------
@@ -90,13 +94,17 @@
     return contraste(fond, BLANC) >= contraste(fond, QUASI_NOIR) ? 'blanc' : 'quasi-noir';
   }
 
-  /** Couleur d'une CDV, indexée sur son numéro (palette CDV de style.css). */
+  function estNumeroPalette(numero) {
+    return Number.isInteger(numero) && numero >= 1 && numero <= PALETTE_CDV.length;
+  }
+
+  /** Couleur d'une CDV, indexée sur son numéro (palette CDV de style.css) ; ton neutre hors de 1 à 9. */
   function couleurCdv(numero) {
-    return `var(--cdv-${numero})`;
+    return estNumeroPalette(numero) ? `var(--cdv-${numero})` : 'var(--neutre-non-classe)';
   }
 
   function hexCdv(numero) {
-    return Number.isInteger(numero) && numero >= 1 && numero <= PALETTE_CDV.length ? PALETTE_CDV[numero - 1] : NEUTRE;
+    return estNumeroPalette(numero) ? PALETTE_CDV[numero - 1] : NEUTRE;
   }
 
   /** Couleur (hexadécimale, utilisable par le canvas) d'un groupe d'activité, indexée sur son nom. */
@@ -142,7 +150,7 @@
 
   // --- Décodage (SRV-012) ------------------------------------------------------------------------
 
-  const COLONNES_REQUISES = ['annee_mois', 'pole', 'parent', 'cdv', 'groupe_activite', 'categorie', 'activite', 'objet_cout', 'cle_projet', 'jh_interne', 'jh_at', 'regroupement_departement', 'ordre_regroupement', 'ordre_parent'];
+  const COLONNES_REQUISES = ['annee_mois', 'pole', 'parent', 'cdv', 'groupe_activite', 'categorie', 'activite', 'libelle_activite', 'objet_cout', 'code_projet', 'socle', 'cle_projet', 'jh_interne', 'jh_at', 'regroupement_departement', 'ordre_regroupement', 'ordre_parent'];
   const COLONNES_NOMINATIVES = ['id_collaborateur', 'nom'];
 
   function illisible(raison) {
@@ -293,7 +301,9 @@
       const r = regroupements.get(l.regroupement_departement) || { ordre: l.ordre_regroupement, cdv: null };
       if (r.cdv === null && l.cdv !== null && l.cdv !== undefined) r.cdv = l.cdv;
       regroupements.set(l.regroupement_departement, r);
-      if (!parents.has(l.parent)) parents.set(l.parent, { regroupement: l.regroupement_departement, ordre: l.ordre_parent });
+      if (!parents.has(l.parent)) {
+        parents.set(l.parent, { regroupement: l.regroupement_departement, ordre: l.ordre_parent, cdv: l.cdv === undefined ? null : l.cdv, groupe: l.groupe_activite || '' });
+      }
       if (l.id_collaborateur !== undefined) {
         const connu = noms.get(l.id_collaborateur);
         if (!connu || l.annee_mois >= connu.mois) noms.set(l.id_collaborateur, { mois: l.annee_mois, nom: l.nom });
@@ -302,15 +312,14 @@
     return { regroupements, parents, noms };
   }
 
-  function modeleDepartement(donnees, etat, moteur) {
-    const table = donnees.table;
-    const publique = donnees.version === 'public';
-    const agreger = (requete) => moteur.agreger(table, requete);
-    const { regroupements, parents, noms } = reperes(table);
+  /**
+   * Filtres Période et Pôle OGUR, communs aux vues (SPEC-0004 section 1, SPEC-0005 section 1) : mois de la
+   * table, options des deux listes, filtres de base de la sélection et mention de cumul partiel (version
+   * publique, pôle choisi en cumul).
+   */
+  function filtresCommuns(agreger, publique, etat) {
     const periode = etat.periode === undefined ? null : etat.periode;
     const pole = etat.pole === undefined ? null : etat.pole;
-
-    // Filtres
     const mois = distinctsNonVides(agreger({ regrouper: ['annee_mois'] }).groupes).sort();
     const polesPresents = distinctsNonVides(agreger({ regrouper: ['pole'] }).groupes);
     const poles = polesPresents.filter((p) => !publique || p !== AUTRES_POLES).sort(comparerPoles);
@@ -320,13 +329,7 @@
     const base = {};
     if (periode !== null) base.annee_mois = periode;
     if (pole !== null) base.pole = pole;
-    const perimetre = etat.perimetre === 'cdv' ? { cdv: valeursCdv } : etat.perimetre === 'hors_cdv' ? { cdv: [null] } : {};
-    const filtresTableau = { ...base, ...perimetre };
 
-    // Indication et mention de cumul partiel
-    const indication = periode === null
-      ? `Chiffres cumulés sur les ${mois.length} mois disponibles.`
-      : 'Chiffres du mois sélectionné uniquement (le graphique d’évolution reste sur toute la période).';
     let mention = null;
     if (publique && periode === null && pole !== null) {
       const publies = distinctsNonVides(agreger({ filtres: { pole }, regrouper: ['annee_mois'] }).groupes).sort();
@@ -340,6 +343,33 @@
         mention = `Cumul limité aux mois publiés pour ce pôle (${detail})`;
       }
     }
+    return {
+      periode,
+      pole,
+      mois,
+      valeursCdv,
+      base,
+      mention,
+      options: {
+        periode: [{ valeur: null, libelle: 'Tous les mois (cumulé)' }, ...mois.map((m) => ({ valeur: m, libelle: libelleMois(m) }))],
+        pole: [{ valeur: null, libelle: 'Tous les pôles OGUR' }, ...poles.map((p) => ({ valeur: p, libelle: p }))],
+      },
+    };
+  }
+
+  function modeleDepartement(donnees, etat, moteur) {
+    const table = donnees.table;
+    const publique = donnees.version === 'public';
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const { regroupements, parents, noms } = reperes(table);
+    const { periode, pole, mois, valeursCdv, base, mention, options } = filtresCommuns(agreger, publique, etat);
+    const perimetre = etat.perimetre === 'cdv' ? { cdv: valeursCdv } : etat.perimetre === 'hors_cdv' ? { cdv: [null] } : {};
+    const filtresTableau = { ...base, ...perimetre };
+
+    // Indication sous les filtres
+    const indication = periode === null
+      ? `Chiffres cumulés sur les ${mois.length} mois disponibles.`
+      : 'Chiffres du mois sélectionné uniquement (le graphique d’évolution reste sur toute la période).';
 
     // Tuiles
     const aCompter = ['parent', 'activite', 'annee_mois'];
@@ -437,7 +467,7 @@
           total: total(g),
           part: formaterPart(total(g), totalTableau),
           mois: cellulesMois(moisColonnes, niveau1Mois.filter((x) => x.cle[0] === cle), 1),
-          fond: estCdv ? (hexCdv(repere.cdv) === NEUTRE ? 'var(--neutre-non-classe)' : couleurCdv(repere.cdv)) : fondGroupe(cle),
+          fond: estCdv ? couleurCdv(repere.cdv) : fondGroupe(cle),
           texte: texteSur(hex),
           deplie,
           alerte: null,
@@ -477,10 +507,7 @@
 
     return {
       version: donnees.version,
-      filtres: {
-        periode: [{ valeur: null, libelle: 'Tous les mois (cumulé)' }, ...mois.map((m) => ({ valeur: m, libelle: libelleMois(m) }))],
-        pole: [{ valeur: null, libelle: 'Tous les pôles OGUR' }, ...poles.map((p) => ({ valeur: p, libelle: p }))],
-      },
+      filtres: options,
       indication,
       mention_cumul_partiel: mention,
       tuiles,
@@ -577,6 +604,296 @@
       return { cle: barre.regroupement_departement };
     }
     return { message: MESSAGE_NON_VISIBLE };
+  }
+
+  // --- Modèle de la Vue CDV (fonctions pures, SPEC-0005) ----------------------------------------
+  // Une CDV est une ligne de `cdv` non vide, un projet une ligne de `code_projet` non vide, un socle une
+  // ligne de `socle` vrai : colonnes calculées en Python. Le numéro 8 du Focus est une constante
+  // d'affichage de la vue, jamais connue du moteur.
+
+  const CDV_FOCUS = 8;
+  const MESSAGE_VIDE_ACTIVITES = 'Aucune activité pour cette sélection.';
+  const MESSAGE_VIDE_PROJETS = 'Aucun projet pour cette sélection.';
+  const MESSAGE_FOCUS_VIDE = 'Aucune donnée CDV 8 pour cette sélection.';
+  const MESSAGE_CDV_NON_VISIBLE = "Cette CDV n'est pas visible avec les filtres actuels.";
+  const PERIMETRES_CDV = {
+    tous: { libelle: 'Ensemble des activités', suffixe: '' },
+    projets: { libelle: 'Projets uniquement', suffixe: ' (projets)' },
+    hors_projets: { libelle: 'Hors projets', suffixe: ' (hors projets)' },
+  };
+  // Dégradé mensuel de l'évolution : du bleu gris (janvier) au bleu foncé (décembre).
+  const MOIS_JANVIER = MARQUE['bleu-gris'];
+  const MOIS_DECEMBRE = MARQUE['bleu-fonce'];
+  const SERIE_SOCLES = MARQUE.orange;
+  const SERIE_AUTRES = MARQUE.violet;
+
+  function etatInitialCdv() {
+    return { periode: null, pole: null, perimetre: 'tous', regroupements: 'cdv', deplies: [], tri: {} };
+  }
+
+  /** Couleur d'un mois `AAAA-MM` : interpolation linéaire sRVB de proportion (m − 1) / 11, arrondie. */
+  function couleurMois(anneeMois) {
+    const numero = Number(String(anneeMois).slice(5, 7));
+    const p = numero >= 1 && numero <= 12 ? (numero - 1) / 11 : 0;
+    const debut = versRvb(MOIS_JANVIER);
+    const fin = versRvb(MOIS_DECEMBRE);
+    return versHex(debut.map((d, i) => d + (fin[i] - d) * p));
+  }
+
+  /** Valeur de la colonne de rang `rang` d'une activité : « plusieurs » si elle en a plusieurs non vides. */
+  function valeurActivite(groupes, activite, rang) {
+    const valeurs = groupes.filter((g) => g.cle[0] === activite).map((g) => g.cle[rang]).filter((v) => v !== '' && v !== null && v !== undefined);
+    const distinctes = [...new Set(valeurs)];
+    if (distinctes.length > 1) return 'plusieurs';
+    return distinctes.length ? distinctes[0] : '';
+  }
+
+  function parOrdre(parents) {
+    return (a, b) => (parents.get(a) || { ordre: Infinity }).ordre - (parents.get(b) || { ordre: Infinity }).ordre || comparerTexte(a, b);
+  }
+
+  function modeleCdv(donnees, etat, moteur) {
+    const table = donnees.table;
+    const publique = donnees.version === 'public';
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const { parents, noms } = reperes(table);
+    const { periode, pole, mois, valeursCdv, base, mention, options } = filtresCommuns(agreger, publique, etat);
+    const perimetre = PERIMETRES_CDV[etat.perimetre] ? etat.perimetre : 'tous';
+    const { libelle: libellePerimetre, suffixe } = PERIMETRES_CDV[perimetre];
+    const projets = perimetre === 'projets';
+
+    // Sélections : `selection` (période, pôle, périmètre) ; `filtresVue` y ajoute les regroupements ;
+    // `filtresCdv`, toujours les lignes de CDV (camembert et évolution).
+    const codesProjet = distinctsNonVides(agreger({ regrouper: ['code_projet'] }).groupes);
+    const filtrePerimetre = projets ? { code_projet: codesProjet } : perimetre === 'hors_projets' ? { code_projet: ['', null] } : {};
+    const filtreRegroupements = etat.regroupements === 'cdv' ? { cdv: valeursCdv } : etat.regroupements === 'hors_cdv' ? { cdv: [null] } : {};
+    const selection = { ...base, ...filtrePerimetre };
+    const filtresVue = { ...selection, ...filtreRegroupements };
+    const filtresCdv = { ...selection, cdv: valeursCdv };
+    const moisAffiches = periode === null ? mois : [periode];
+    const libellePeriode = periode === null ? 'Tous les mois' : libelleMois(periode);
+
+    const indication = periode === null ? `Chiffres cumulés sur les ${mois.length} mois disponibles.` : 'Chiffres du mois sélectionné uniquement.';
+
+    // Niveau 1 : un regroupement par `parent` de total non nul (tuiles, JH par CDV, blocs du détail).
+    const niveau1 = agreger({ filtres: filtresVue, regrouper: ['parent'], distincts: ['activite', 'cle_projet'] });
+    const totalSelection = total(niveau1.total);
+    const groupesParents = niveau1.groupes.filter((g) => !estNul(total(g))).sort((a, b) => parOrdre(parents)(a.cle[0], b.cle[0]));
+
+    const tuiles = {
+      activites: formaterEntier(projets ? niveau1.total.distincts.cle_projet : niveau1.total.distincts.activite),
+      regroupements: formaterEntier(groupesParents.length),
+      jh_interne: formaterJH(niveau1.total.jh_interne),
+      jh_at: formaterJH(niveau1.total.jh_at),
+      total_jh: formaterJH(totalSelection),
+    };
+    const libelles = {
+      activites: projets ? 'Projets distincts' : 'Activités distinctes',
+      regroupements: 'Regroupements concernés',
+      jh_interne: `JH interne${suffixe}`,
+      jh_at: `JH AT${suffixe}`,
+      total_jh: `Total JH${suffixe}`,
+    };
+
+    const barres = groupesParents.map((g) => ({ parent: g.cle[0], jh_interne: g.jh_interne, jh_at: g.jh_at }));
+
+    // Répartition entre les CDV : parts strictement positives, transverses exclus.
+    const parCdv = agreger({ filtres: filtresCdv, regrouper: ['parent'] });
+    const positives = parCdv.groupes.filter((g) => total(g) > 1e-9).sort((a, b) => parOrdre(parents)(a.cle[0], b.cle[0]));
+    const sommeParts = positives.reduce((s, g) => s + total(g), 0);
+    const parts = positives.map((g) => {
+      const numero = (parents.get(g.cle[0]) || { cdv: null }).cdv;
+      return {
+        parent: g.cle[0],
+        cdv: numero,
+        total: total(g),
+        etiquette: sommeParts > 0 && total(g) / sommeParts >= SEUIL_ETIQUETTE - 1e-12,
+        couleur: hexCdv(numero),
+      };
+    });
+    const repartition = {
+      parts,
+      total: total(parCdv.total),
+      somme_parts: sommeParts,
+      legende: `${formaterJH(sommeParts)} JH représentées`,
+      contexte: `${libellePerimetre} · ${libellePeriode}${pole !== null ? ` · pôle ${pole}` : ''}`,
+    };
+
+    // Focus CDV 8 : mêmes filtres que la vue ; vide si les regroupements excluent la CDV 8.
+    const focusPossible = !Array.isArray(filtreRegroupements.cdv) || filtreRegroupements.cdv.includes(CDV_FOCUS);
+    let socles = 0;
+    let autres = 0;
+    if (focusPossible) {
+      for (const g of agreger({ filtres: { ...selection, cdv: CDV_FOCUS }, regrouper: ['socle'] }).groupes) {
+        if (g.cle[0] === true) socles += total(g);
+        else autres += total(g);
+      }
+    }
+    const totalFocus = socles + autres;
+    const focusVide = estNul(totalFocus);
+    const focus = {
+      socles,
+      autres,
+      couleurs: { socles: SERIE_SOCLES, autres: SERIE_AUTRES },
+      legende: focusVide
+        ? null
+        : [`Socles : ${formaterJH(socles)} JH (${formaterPart(socles, totalFocus)})`, `Autres activités : ${formaterJH(autres)} JH (${formaterPart(autres, totalFocus)})`],
+      message: focusVide ? MESSAGE_FOCUS_VIDE : null,
+    };
+
+    // Évolution : axe des Parents de CDV de toute la table, une série par mois affiché.
+    const axe = [...parents.entries()]
+      .filter(([, r]) => r.cdv !== null)
+      .map(([parent]) => parent)
+      .sort(parOrdre(parents))
+      .map((parent) => ({ parent, libelle: `CDV ${parents.get(parent).cdv}` }));
+    const valeurs = new Map();
+    for (const g of agreger({ filtres: filtresCdv, regrouper: ['parent', 'annee_mois'] }).groupes) {
+      valeurs.set(JSON.stringify(g.cle), total(g));
+    }
+    const valeur = (parent, m) => valeurs.get(JSON.stringify([parent, m])) || 0;
+    const totauxAxe = axe.map((a) => moisAffiches.reduce((s, m) => s + valeur(a.parent, m), 0));
+    const evolution = {
+      axe,
+      series: moisAffiches.map((m) => {
+        const serie = axe.map((a) => valeur(a.parent, m));
+        return {
+          annee_mois: m,
+          libelle: libelleMois(m),
+          couleur: couleurMois(m),
+          valeurs: serie,
+          infobulles: serie.map((v, i) => `${libelleMois(m)} : ${formaterJH(v)} JH (${formaterPart(v, totauxAxe[i])} de la CDV)`),
+        };
+      }),
+      etiquettes: moisAffiches.length * axe.length <= BARRES_MAX_TOTAUX,
+    };
+
+    // Détail par CDV : blocs, activités, collaborateurs ; chaque niveau prend ses totaux dans sa requête.
+    const nombreLignes = new Map();
+    for (const g of agreger({ filtres: filtresVue, regrouper: ['parent', 'activite'] }).groupes) {
+      if (!estNul(total(g))) nombreLignes.set(g.cle[0], (nombreLignes.get(g.cle[0]) || 0) + 1);
+    }
+    const unite = projets ? 'projet(s)' : 'activité(s)';
+    const blocs = groupesParents.map((g) => {
+      const cle = g.cle[0];
+      const repere = parents.get(cle) || { cdv: null, groupe: '' };
+      const estCdv = repere.cdv !== null;
+      const hex = estCdv ? hexCdv(repere.cdv) : couleurGroupe(repere.groupe);
+      const deplie = estDeplie(etat, [cle]);
+      const bloc = {
+        cle,
+        badge: estCdv ? 'CDV' : 'Transverse',
+        resume: `${formaterJH(total(g))} JH — ${formaterEntier(nombreLignes.get(cle) || 0)} ${unite}`,
+        jh_interne: g.jh_interne,
+        jh_at: g.jh_at,
+        total: total(g),
+        fond: estCdv ? couleurCdv(repere.cdv) : fondGroupe(repere.groupe),
+        texte: texteSur(hex),
+        deplie,
+        alerte: null,
+        activites: null,
+      };
+      if (deplie) {
+        const activites = modeleActivitesCdv(agreger, { ...filtresVue, parent: cle }, moisAffiches, bloc.total, publique, etat, cle, noms);
+        bloc.activites = activites.lignes;
+        bloc.alerte = activites.alerte;
+      }
+      return bloc;
+    });
+
+    return {
+      version: donnees.version,
+      filtres: options,
+      indication,
+      mention_cumul_partiel: mention,
+      tuiles,
+      libelles,
+      textes: {
+        jh_par_cdv: `JH par CDV${suffixe}`,
+        detail: `Détail par CDV${suffixe}`,
+        indication_repartition: `Les regroupements transverses ne sont pas comptés ici (100% = les 9 CDV numérotées) — périmètre : ${libellePerimetre.toLowerCase()}.`,
+        indication_focus: `Répartition du temps passé sur la CDV 8 (${libellePerimetre.toLowerCase()}) entre les activités "Socle" et le reste.`,
+        indication_evolution: `${libellePerimetre} (regroupements transverses non comptés), JH par mois — un groupe de barres par CDV, une barre par mois. Cliquez sur la légende pour isoler ou masquer un mois.`,
+        indication_detail: projets
+          ? 'Cliquez sur un regroupement pour voir la liste de ses projets (code, collaborateurs, jours par mois).'
+          : 'Cliquez sur un regroupement pour voir le détail de ses activités (code, nature, collaborateurs, jours par mois).',
+      },
+      parents: { barres },
+      repartition,
+      focus,
+      evolution,
+      tableau: {
+        mois: moisAffiches,
+        message: blocs.length ? null : projets ? MESSAGE_VIDE_PROJETS : MESSAGE_VIDE_ACTIVITES,
+        alerte: alerteEcart(niveau1.groupes.reduce((s, x) => s + total(x), 0), totalSelection),
+        blocs,
+      },
+    };
+  }
+
+  function modeleActivitesCdv(agreger, filtres, moisColonnes, totalBloc, publique, etat, parent, noms) {
+    const parActivite = agreger({ filtres, regrouper: ['activite'], distincts: publique ? [] : ['id_collaborateur'] }).groupes;
+    const parMois = agreger({ filtres, regrouper: ['activite', 'annee_mois'] }).groupes;
+    const objets = agreger({ filtres, regrouper: ['activite', 'objet_cout'] }).groupes;
+    const descriptions = agreger({ filtres, regrouper: ['activite', 'code_projet', 'libelle_activite', 'categorie'] }).groupes;
+    const somme = parActivite.reduce((s, g) => s + total(g), 0);
+    const brutes = parActivite
+      .filter((g) => !estNul(total(g)))
+      .map((g) => {
+        const cle = g.cle[0];
+        return {
+          cle,
+          code: valeurActivite(descriptions, cle, 1),
+          activite: valeurActivite(descriptions, cle, 2),
+          nature: valeurActivite(descriptions, cle, 3),
+          objet_cout: valeurActivite(objets, cle, 1),
+          effectif: publique ? null : g.distincts.id_collaborateur,
+          jh_interne: g.jh_interne,
+          jh_at: g.jh_at,
+          total: total(g),
+        };
+      });
+    const lignes = trier(brutes, triDe(etat, '2'), 'activite').map((a) => {
+      const deplie = !publique && estDeplie(etat, [parent, a.cle]);
+      const ligne = {
+        cle: a.cle,
+        code: a.code || TIRET_CADRATIN,
+        activite: a.activite,
+        nature: a.nature,
+        objet_cout: a.objet_cout,
+        effectif: publique ? TIRET_CADRATIN : formaterEntier(a.effectif),
+        jh_interne: a.jh_interne,
+        jh_at: a.jh_at,
+        total: a.total,
+        mois: cellulesMois(moisColonnes, parMois.filter((g) => g.cle[0] === a.cle), 1),
+        depliable: !publique,
+        deplie,
+        alerte: null,
+        collaborateurs: null,
+      };
+      if (deplie) {
+        const collaborateurs = modeleCollaborateurs(agreger, { ...filtres, activite: a.cle }, moisColonnes, a.total, etat, noms);
+        ligne.collaborateurs = collaborateurs.lignes;
+        ligne.alerte = collaborateurs.alerte;
+      }
+      return ligne;
+    });
+    return { lignes, alerte: alerteEcart(somme, totalBloc) };
+  }
+
+  function cibleBloc(modele, parent) {
+    if (parent !== undefined && modele.tableau.blocs.some((b) => b.cle === parent)) return { cle: parent };
+    return { message: MESSAGE_CDV_NON_VISIBLE };
+  }
+
+  /** Clic sur la part de rang `rang` du camembert (SPEC-0005 CA-30, ECR-003 RN-6 et RN-7). */
+  function ciblePart(modele, rang) {
+    return cibleBloc(modele, (modele.repartition.parts[rang] || {}).parent);
+  }
+
+  /** Clic sur la barre de rang `rang` du graphique JH par CDV (SPEC-0005 CA-38, ECR-003 RN-9). */
+  function cibleBarreCdv(modele, rang) {
+    return cibleBloc(modele, (modele.parents.barres[rang] || {}).parent);
   }
 
   // --- Couche DOM --------------------------------------------------------------------------------
@@ -701,28 +1018,249 @@
     });
   }
 
+  // --- Briques DOM communes aux vues (Vue Département, Vue CDV) ----------------------------------
+
+  function creerListe(document, id, nom, options) {
+    const liste = creer(document, 'select', { id, 'data-filtre': nom });
+    for (const o of options) liste.appendChild(creer(document, 'option', { value: o.valeur === null ? '' : o.valeur }, o.libelle));
+    liste.value = '';
+    return liste;
+  }
+
+  function filtreListe(document, liste, libelle) {
+    return creer(document, 'div', { class: 'filtre' }, creer(document, 'label', { for: liste.getAttribute('id') }, libelle), liste);
+  }
+
+  function valeurListe(liste) {
+    return liste.value === '' ? null : liste.value;
+  }
+
+  /** Boutons d'un choix fermé, portant `data-<attribut>` ; le bouton actif a aria-pressed="true". */
+  function creerBoutons(document, attribut, choix, actif) {
+    return choix.map(([valeur, libelle]) =>
+      creer(document, 'button', { type: 'button', class: 'bouton-perimetre', [`data-${attribut}`]: valeur, 'aria-pressed': valeur === actif ? 'true' : 'false' }, libelle),
+    );
+  }
+
+  function filtreBoutons(document, libelle, boutons) {
+    return creer(document, 'div', { class: 'filtre', role: 'group', 'aria-label': libelle }, creer(document, 'span', { class: 'filtre-libelle' }, libelle), creer(document, 'div', { class: 'boutons' }, ...boutons));
+  }
+
+  function marquerBoutons(boutons, attribut, valeur) {
+    for (const bouton of boutons) bouton.setAttribute('aria-pressed', bouton.getAttribute(`data-${attribut}`) === valeur ? 'true' : 'false');
+  }
+
+  /** Tuiles : `definitions` = [[clé, libellé]] ; rend l'élément, les valeurs et les libellés par clé. */
+  function creerTuiles(document, definitions) {
+    const valeurs = {};
+    const libelles = {};
+    const element = creer(document, 'div', { class: 'tuiles' });
+    for (const [cle, libelle] of definitions) {
+      libelles[cle] = creer(document, 'span', { class: 'tuile-libelle', 'data-libelle': true }, libelle);
+      valeurs[cle] = creer(document, 'span', { class: 'tuile-valeur', 'data-valeur': true });
+      element.appendChild(creer(document, 'div', { class: 'tuile', 'data-tuile': cle }, libelles[cle], valeurs[cle]));
+    }
+    return { element, valeurs, libelles };
+  }
+
+  function creerCarte(document, titre, nom, classe) {
+    const canvas = creer(document, 'canvas', { 'data-graphique': nom, role: 'img', 'aria-label': titre });
+    const entete = creer(document, 'h3', {}, titre);
+    const element = creer(document, 'div', { class: `carte ${classe}` }, entete, creer(document, 'div', { class: 'graphique-cadre' }, canvas));
+    return { element, canvas, titre: entete };
+  }
+
+  /** Cellules des tableaux à niveaux : texte posé comme texte, en-têtes triables (SPEC-0004 section 6). */
+  function outilsTableau(document) {
+    function cellule(balise, texte, attributs) {
+      return creer(document, balise, attributs || {}, texte);
+    }
+    function ligneMessage(texte, classe, largeur) {
+      return creer(document, 'tr', { class: classe }, cellule('td', texte, { colspan: String(largeur), role: classe === 'alerte' ? 'alert' : null }));
+    }
+    function chevron(deplie) {
+      return creer(document, 'span', { class: 'chevron', 'aria-hidden': 'true', 'data-chevron': true }, deplie ? '▾' : '▸');
+    }
+    function enteteTriable(etat, niveau, colonne, libelle, attributs) {
+      const tri = triDe(etat, niveau);
+      const actif = tri.colonne === colonne;
+      const { classe, ...autres } = attributs || {};
+      return cellule('th', libelle, {
+        scope: 'col',
+        class: classe ? `triable ${classe}` : 'triable',
+        tabindex: '0',
+        'data-colonne': colonne,
+        'data-tri': colonne,
+        'aria-sort': actif ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none',
+        ...autres,
+      });
+    }
+    return { cellule, ligneMessage, chevron, enteteTriable };
+  }
+
+  // Tri et dépliage : nouveaux états, sans effet de bord (SPEC-0004 section 6, SPEC-0005 section 7).
+  const COLONNES_TEXTE = ['code', 'activite', 'nature', 'objet_cout', 'nom', 'pole'];
+
+  /** Clic sur un en-tête : tri par la colonne, ordre inversé si elle était déjà la colonne de tri. */
+  function etatTrie(etat, niveau, colonne) {
+    const actuel = triDe(etat, niveau);
+    const sens = actuel.colonne === colonne ? (actuel.sens === 'asc' ? 'desc' : 'asc') : COLONNES_TEXTE.includes(colonne) ? 'asc' : 'desc';
+    return { ...etat, tri: { ...etat.tri, [niveau]: { colonne, sens } } };
+  }
+
+  /** Déplie `chemin`, ou le replie avec tout ce qu'il contient. */
+  function etatBascule(etat, chemin) {
+    const deplies = estDeplie(etat, chemin)
+      ? etat.deplies.filter((d) => !(d.length >= chemin.length && chemin.every((x, i) => d[i] === x)))
+      : [...etat.deplies, chemin];
+    return { ...etat, deplies };
+  }
+
+  /** Déplie `chemin` s'il ne l'est pas ; ne replie jamais (clic sur une barre ou une part). */
+  function etatDeplie(etat, chemin) {
+    return estDeplie(etat, chemin) ? etat : { ...etat, deplies: [...etat.deplies, chemin] };
+  }
+
+  /** Surlignage d'une ligne de niveau 1, retiré après 2,6 s ou au clic suivant. */
+  function creerSurlignage(horloge, trouver) {
+    let cle = null;
+    let minuterie = null;
+    function effacer() {
+      if (minuterie !== null) horloge.clearTimeout(minuterie);
+      minuterie = null;
+      if (cle !== null) {
+        const element = trouver(cle);
+        if (element) element.classList.remove('surligne');
+      }
+      cle = null;
+    }
+    function poser(nouvelle) {
+      effacer();
+      cle = nouvelle;
+      minuterie = horloge.setTimeout(effacer, DUREE_SURLIGNAGE_MS);
+    }
+    return { effacer, poser, estSurligne: (c) => cle !== null && cle === c };
+  }
+
+  /** Message temporaire (ligne ou CDV non visible), retiré après 2,6 s ou au clic suivant. */
+  function creerMessageTemporaire(horloge, element) {
+    let minuterie = null;
+    function effacer() {
+      if (minuterie !== null) horloge.clearTimeout(minuterie);
+      minuterie = null;
+      element.textContent = '';
+      element.hidden = true;
+    }
+    function afficher(texte) {
+      effacer();
+      element.textContent = texte;
+      element.hidden = false;
+      minuterie = horloge.setTimeout(effacer, DUREE_SURLIGNAGE_MS);
+    }
+    return { effacer, afficher };
+  }
+
+  /** Clic et touches Entrée / Espace sur un tableau, délégués à `activer(cible)`. */
+  function brancherActivation(tableau, activer) {
+    tableau.addEventListener('click', (evenement) => {
+      if (evenement.target && typeof evenement.target.closest === 'function') activer(evenement.target);
+    });
+    tableau.addEventListener('keydown', (evenement) => {
+      if (evenement.key !== 'Enter' && evenement.key !== ' ') return;
+      if (!evenement.target || typeof evenement.target.closest !== 'function') return;
+      evenement.preventDefault();
+      activer(evenement.target);
+    });
+  }
+
+  /**
+   * Entrées de légende d'un camembert. Chart.js dessine le texte d'une entrée avec sa fontColor : sans elle,
+   * le texte prend la couleur restée sur le canvas (noir), illisible en thème sombre.
+   */
+  function legendeCamembert(Chart, texte) {
+    return (chart) => {
+      const jeu = chart.data.datasets[0] || { data: [], backgroundColor: [] };
+      return chart.data.labels.map((libelle, i) => ({
+        text: texte(libelle, jeu.data[i]),
+        fontColor: Chart.defaults ? Chart.defaults.color : undefined,
+        fillStyle: jeu.backgroundColor[i],
+        strokeStyle: jeu.backgroundColor[i],
+        hidden: typeof chart.getDataVisibility === 'function' ? !chart.getDataVisibility(i) : false,
+        index: i,
+      }));
+    };
+  }
+
+  function estCamembert(graphique) {
+    const type = (graphique.config && graphique.config.type) || graphique.type;
+    return type === 'pie' || type === 'doughnut';
+  }
+
+  /**
+   * Libellés masqués par la légende, par graphique. Ils sont retenus même quand le libellé disparaît des
+   * données (un mois hors de la période choisie), pour être masqués de nouveau s'il revient.
+   */
+  const libellesMasques = new WeakMap();
+
+  /**
+   * Chart.js garde la visibilité des parts d'un camembert par rang : quand les libellés changent, une
+   * part masquée le resterait sous le nom d'un autre groupe. La visibilité est reportée par libellé.
+   */
+  function reporterPartsMasquees(graphique, anciens, masques) {
+    if (typeof graphique.getDataVisibility !== 'function' || typeof graphique.toggleDataVisibility !== 'function') return;
+    anciens.forEach((libelle, i) => (graphique.getDataVisibility(i) ? masques.delete(libelle) : masques.add(libelle)));
+    const nouveaux = graphique.data.labels || [];
+    for (let i = 0; i < Math.max(anciens.length, nouveaux.length); i += 1) {
+      const visible = i >= nouveaux.length || !masques.has(nouveaux[i]);
+      if (graphique.getDataVisibility(i) !== visible) graphique.toggleDataVisibility(i);
+    }
+  }
+
+  /** Même report pour les séries (un mois de l'évolution des CDV, JH interne ou JH AT). */
+  function reporterSeriesMasquees(graphique, anciennes, masques) {
+    if (typeof graphique.isDatasetVisible !== 'function' || typeof graphique.setDatasetVisibility !== 'function') return;
+    anciennes.forEach((serie, i) => (graphique.isDatasetVisible(i) ? masques.delete(serie.label) : masques.add(serie.label)));
+    const nouvelles = graphique.data.datasets || [];
+    nouvelles.forEach((serie, i) => graphique.setDatasetVisibility(i, !masques.has(serie.label)));
+  }
+
+  /**
+   * Remplace les données d'un graphique s'il y a lieu. Parts d'un camembert et séries : une entrée masquée
+   * par la légende le reste sous son libellé, dans les deux vues, même après avoir disparu un temps.
+   */
+  function mettreAJourDonnees(graphique, donneesGraphique) {
+    if (JSON.stringify(graphique.data) === JSON.stringify(donneesGraphique)) return;
+    if (!libellesMasques.has(graphique)) libellesMasques.set(graphique, new Set());
+    const masques = libellesMasques.get(graphique);
+    const anciens = graphique.data.labels || [];
+    const anciennes = graphique.data.datasets || [];
+    graphique.data = donneesGraphique;
+    if (estCamembert(graphique)) reporterPartsMasquees(graphique, anciens, masques);
+    else reporterSeriesMasquees(graphique, anciennes, masques);
+    graphique.update();
+  }
+
+  function infobulleJH(contexte) {
+    return `${contexte.dataset.label || contexte.label} : ${formaterJH(contexte.parsed.x !== undefined && contexte.chart.options.indexAxis === 'y' ? contexte.parsed.x : contexte.parsed.y)} JH`;
+  }
+
   /** Vue Département : construit ses nœuds une fois, puis les met à jour à chaque changement d'état. */
   function creerVueDepartement(document, donnees, dependances) {
     const { moteur, Chart, horloge } = dependances;
     const publique = donnees.version === 'public';
     let etat = etatInitialDepartement();
     let modele = modeleDepartement(donnees, etat, moteur);
-    const surlignage = { cle: null, minuterie: null };
-    let minuterieMessage = null;
+    const outils = outilsTableau(document);
+    const { cellule, ligneMessage, chevron } = outils;
+    const enteteTriable = (niveau, colonne, libelle) => outils.enteteTriable(etat, niveau, colonne, libelle);
 
     const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'departement', 'aria-labelledby': 'titre-vue-departement' });
     racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-departement', class: 'titre-vue' }, 'Vue Département'));
 
     // Filtres
-    const listePeriode = creer(document, 'select', { id: 'filtre-periode', 'data-filtre': 'periode' });
-    const listePole = creer(document, 'select', { id: 'filtre-pole', 'data-filtre': 'pole' });
-    for (const [liste, options] of [[listePeriode, modele.filtres.periode], [listePole, modele.filtres.pole]]) {
-      for (const o of options) liste.appendChild(creer(document, 'option', { value: o.valeur === null ? '' : o.valeur }, o.libelle));
-      liste.value = '';
-    }
-    const boutons = [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']].map(([valeur, libelle]) =>
-      creer(document, 'button', { type: 'button', class: 'bouton-perimetre', 'data-perimetre': valeur, 'aria-pressed': valeur === 'tous' ? 'true' : 'false' }, libelle),
-    );
+    const listePeriode = creerListe(document, 'filtre-periode', 'periode', modele.filtres.periode);
+    const listePole = creerListe(document, 'filtre-pole', 'pole', modele.filtres.pole);
+    const boutons = creerBoutons(document, 'perimetre', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.perimetre);
     const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
     const mention = creer(document, 'p', { class: 'indication mention', 'data-mention-cumul': true, hidden: true });
     racineVue.appendChild(
@@ -730,9 +1268,9 @@
         document,
         'div',
         { class: 'filtres' },
-        creer(document, 'div', { class: 'filtre' }, creer(document, 'label', { for: 'filtre-periode' }, 'Période'), listePeriode),
-        creer(document, 'div', { class: 'filtre' }, creer(document, 'label', { for: 'filtre-pole' }, 'Pôle OGUR'), listePole),
-        creer(document, 'div', { class: 'filtre', role: 'group', 'aria-label': 'Regroupements' }, creer(document, 'span', { class: 'filtre-libelle' }, 'Regroupements'), creer(document, 'div', { class: 'boutons' }, ...boutons)),
+        filtreListe(document, listePeriode, 'Période'),
+        filtreListe(document, listePole, 'Pôle OGUR'),
+        filtreBoutons(document, 'Regroupements', boutons),
       ),
     );
     racineVue.appendChild(indication);
@@ -743,20 +1281,12 @@
       ['total_jh', 'Total JH'], ['jh_interne', 'JH interne'], ['jh_at', 'JH AT (externe)'], ['part_at', 'Part AT'],
       ['effectif', 'Effectif'], ['regroupements', 'Regroupements (Parent)'], ['activites', 'Activités / projets'],
     ];
-    const valeursTuiles = {};
-    const tuiles = creer(document, 'div', { class: 'tuiles' });
-    for (const [cle, libelle] of TUILES) {
-      valeursTuiles[cle] = creer(document, 'span', { class: 'tuile-valeur', 'data-valeur': true });
-      tuiles.appendChild(creer(document, 'div', { class: 'tuile', 'data-tuile': cle }, creer(document, 'span', { class: 'tuile-libelle' }, libelle), valeursTuiles[cle]));
-    }
-    racineVue.appendChild(tuiles);
+    const tuiles = creerTuiles(document, TUILES);
+    const valeursTuiles = tuiles.valeurs;
+    racineVue.appendChild(tuiles.element);
 
     // Graphiques
-    function carte(titre, nom, classe) {
-      const canvas = creer(document, 'canvas', { 'data-graphique': nom, role: 'img', 'aria-label': titre });
-      const element = creer(document, 'div', { class: `carte ${classe}` }, creer(document, 'h3', {}, titre), creer(document, 'div', { class: 'graphique-cadre' }, canvas));
-      return { element, canvas };
-    }
+    const carte = (titre, nom, classe) => creerCarte(document, titre, nom, classe);
     const carteGroupes = carte("Répartition par groupe d'activité", 'groupes', 'carte-groupes');
     const totalGroupes = creer(document, 'p', { class: 'total-graphique' });
     carteGroupes.element.appendChild(totalGroupes);
@@ -836,10 +1366,6 @@
       };
     }
 
-    function infobulleJH(contexte) {
-      return `${contexte.dataset.label || contexte.label} : ${formaterJH(contexte.parsed.x !== undefined && contexte.chart.options.indexAxis === 'y' ? contexte.parsed.x : contexte.parsed.y)} JH`;
-    }
-
     function creerGraphiques() {
       graphiques.groupes = new Chart(carteGroupes.canvas, {
         type: 'pie',
@@ -852,19 +1378,7 @@
             legend: {
               position: 'bottom',
               labels: {
-                generateLabels(chart) {
-                  const jeu = chart.data.datasets[0] || { data: [], backgroundColor: [] };
-                  return chart.data.labels.map((libelle, i) => ({
-                    text: `${libelle} : ${formaterJH(jeu.data[i])} JH (${formaterPart(jeu.data[i], modele.groupes.total)})`,
-                    // Chart.js dessine le texte d'une entrée avec sa fontColor : sans elle, le texte prend la
-                    // couleur restée sur le canvas (noir), illisible en thème sombre.
-                    fontColor: Chart.defaults ? Chart.defaults.color : undefined,
-                    fillStyle: jeu.backgroundColor[i],
-                    strokeStyle: jeu.backgroundColor[i],
-                    hidden: typeof chart.getDataVisibility === 'function' ? !chart.getDataVisibility(i) : false,
-                    index: i,
-                  }));
-                },
+                generateLabels: legendeCamembert(Chart, (libelle, valeur) => `${libelle} : ${formaterJH(valeur)} JH (${formaterPart(valeur, modele.groupes.total)})`),
               },
             },
             tooltip: { callbacks: { label: (c) => `${c.label} : ${formaterJH(c.parsed)} JH (${formaterPart(c.parsed, modele.groupes.total)})` } },
@@ -920,33 +1434,14 @@
     }
 
     function mettreAJourGraphique(nom, donneesGraphique) {
-      const graphique = graphiques[nom];
-      if (JSON.stringify(graphique.data) === JSON.stringify(donneesGraphique)) return;
-      const anciens = graphique.data.labels || [];
-      graphique.data = donneesGraphique;
-      if (nom === 'groupes') reporterPartsMasquees(graphique, anciens);
-      graphique.update();
-    }
-
-    /**
-     * Chart.js garde la visibilité des parts d'un camembert par rang : quand les libellés changent, une
-     * part masquée le resterait sous le nom d'un autre groupe. La visibilité est reportée par nom de groupe.
-     */
-    function reporterPartsMasquees(graphique, anciens) {
-      if (typeof graphique.getDataVisibility !== 'function' || typeof graphique.toggleDataVisibility !== 'function') return;
-      const masques = new Set(anciens.filter((_, i) => !graphique.getDataVisibility(i)));
-      const nouveaux = graphique.data.labels || [];
-      for (let i = 0; i < Math.max(anciens.length, nouveaux.length); i += 1) {
-        const visible = i >= nouveaux.length || !masques.has(nouveaux[i]);
-        if (graphique.getDataVisibility(i) !== visible) graphique.toggleDataVisibility(i);
-      }
+      mettreAJourDonnees(graphiques[nom], donneesGraphique);
     }
 
     // --- Rendu ---
     function rendreFiltres() {
       listePeriode.value = etat.periode === null ? '' : etat.periode;
       listePole.value = etat.pole === null ? '' : etat.pole;
-      for (const bouton of boutons) bouton.setAttribute('aria-pressed', bouton.getAttribute('data-perimetre') === etat.perimetre ? 'true' : 'false');
+      marquerBoutons(boutons, 'perimetre', etat.perimetre);
       indication.textContent = modele.indication;
       mention.textContent = modele.mention_cumul_partiel || '';
       mention.hidden = !modele.mention_cumul_partiel;
@@ -957,32 +1452,8 @@
       totalGroupes.textContent = `Total : ${formaterJH(modele.groupes.total)} JH`;
     }
 
-    function cellule(balise, texte, attributs) {
-      return creer(document, balise, attributs || {}, texte);
-    }
-
     function cellulesMoisDOM(ligne) {
       return modele.tableau.mois.map((m) => cellule('td', ligne.mois[m], { class: 'nombre' }));
-    }
-
-    function enteteTriable(niveau, colonne, libelle) {
-      const tri = triDe(etat, niveau);
-      const actif = tri.colonne === colonne;
-      return cellule('th', libelle, {
-        scope: 'col',
-        class: 'triable',
-        tabindex: '0',
-        'data-tri': colonne,
-        'aria-sort': actif ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none',
-      });
-    }
-
-    function ligneMessage(texte, classe, largeur) {
-      return creer(document, 'tr', { class: classe }, cellule('td', texte, { colspan: String(largeur), role: classe === 'alerte' ? 'alert' : null }));
-    }
-
-    function chevron(deplie) {
-      return creer(document, 'span', { class: 'chevron', 'aria-hidden': 'true' }, deplie ? '▾' : '▸');
     }
 
     function rendreTableau() {
@@ -1025,7 +1496,7 @@
         );
         tr.style.backgroundColor = l1.fond;
         tr.style.color = l1.texte;
-        if (surlignage.cle === l1.cle) tr.classList.add('surligne');
+        if (surlignage.estSurligne(l1.cle)) tr.classList.add('surligne');
         corps.appendChild(tr);
         if (!l1.activites) continue;
         if (l1.alerte) corps.appendChild(ligneMessage(l1.alerte, 'alerte', largeur));
@@ -1159,94 +1630,55 @@
     const TOUT = { filtres: true, tuiles: true, groupes: true, parents: true, evolution: true, tableau: true, classement: true };
 
     // --- Interactions ---
-    function effacerSurlignage() {
-      if (surlignage.minuterie !== null) horloge.clearTimeout(surlignage.minuterie);
-      surlignage.minuterie = null;
-      if (surlignage.cle !== null) {
-        const tr = trouverLigne(tableau, '1', surlignage.cle);
-        if (tr) tr.classList.remove('surligne');
-      }
-      surlignage.cle = null;
-    }
-
-    function effacerMessageBarre() {
-      if (minuterieMessage !== null) horloge.clearTimeout(minuterieMessage);
-      minuterieMessage = null;
-      messageBarre.textContent = '';
-      messageBarre.hidden = true;
-    }
+    const surlignage = creerSurlignage(horloge, (cle) => trouverLigne(tableau, '1', cle));
+    const messageTemporaire = creerMessageTemporaire(horloge, messageBarre);
 
     function cliquerBarre(rang) {
-      effacerSurlignage();
-      effacerMessageBarre();
+      surlignage.effacer();
+      messageTemporaire.effacer();
       const cible = cibleBarre(modele, rang);
       if (cible.message) {
-        messageBarre.textContent = cible.message;
-        messageBarre.hidden = false;
-        minuterieMessage = horloge.setTimeout(effacerMessageBarre, DUREE_SURLIGNAGE_MS);
+        messageTemporaire.afficher(cible.message);
         return;
       }
-      if (!estDeplie(etat, [cible.cle])) {
-        etat = { ...etat, deplies: [...etat.deplies, [cible.cle]] };
-      }
-      surlignage.cle = cible.cle;
+      etat = etatDeplie(etat, [cible.cle]);
+      surlignage.poser(cible.cle);
       rendre({ tableau: true });
       const tr = trouverLigne(tableau, '1', cible.cle);
       if (tr) tr.scrollIntoView({ block: 'center' });
-      surlignage.minuterie = horloge.setTimeout(effacerSurlignage, DUREE_SURLIGNAGE_MS);
-    }
-
-    function basculer(chemin) {
-      const deplie = estDeplie(etat, chemin);
-      const deplies = deplie
-        ? etat.deplies.filter((d) => !(d.length >= chemin.length && chemin.every((x, i) => d[i] === x)))
-        : [...etat.deplies, chemin];
-      etat = { ...etat, deplies };
-      rendre({ tableau: true });
-    }
-
-    function trierPar(niveau, colonne) {
-      const actuel = triDe(etat, niveau);
-      const texte = colonne === 'activite' || colonne === 'objet_cout';
-      const sens = actuel.colonne === colonne ? (actuel.sens === 'asc' ? 'desc' : 'asc') : texte ? 'asc' : 'desc';
-      etat = { ...etat, tri: { ...etat.tri, [niveau]: { colonne, sens } } };
-      rendre({ tableau: true });
     }
 
     function activer(cible) {
       const enTete = cible.closest('th[data-tri]');
       if (enTete) {
         const ligne = enTete.closest('tr[data-entete]');
-        if (ligne) trierPar(ligne.getAttribute('data-entete'), enTete.getAttribute('data-tri'));
+        if (ligne) {
+          etat = etatTrie(etat, ligne.getAttribute('data-entete'), enTete.getAttribute('data-tri'));
+          rendre({ tableau: true });
+        }
         return;
       }
       const tr = cible.closest('tr[data-niveau]');
       if (!tr) return;
       const niveau = tr.getAttribute('data-niveau');
       if (niveau === '1') {
-        effacerSurlignage();
-        basculer([tr.getAttribute('data-cle')]);
+        surlignage.effacer();
+        etat = etatBascule(etat, [tr.getAttribute('data-cle')]);
+        rendre({ tableau: true });
       } else if (niveau === '2' && !publique) {
-        effacerSurlignage();
-        basculer([tr.getAttribute('data-regroupement'), tr.getAttribute('data-cle')]);
+        surlignage.effacer();
+        etat = etatBascule(etat, [tr.getAttribute('data-regroupement'), tr.getAttribute('data-cle')]);
+        rendre({ tableau: true });
       }
     }
 
-    tableau.addEventListener('click', (evenement) => {
-      if (evenement.target && typeof evenement.target.closest === 'function') activer(evenement.target);
-    });
-    tableau.addEventListener('keydown', (evenement) => {
-      if (evenement.key !== 'Enter' && evenement.key !== ' ') return;
-      if (!evenement.target || typeof evenement.target.closest !== 'function') return;
-      evenement.preventDefault();
-      activer(evenement.target);
-    });
+    brancherActivation(tableau, activer);
     listePeriode.addEventListener('change', () => {
-      etat = { ...etat, periode: listePeriode.value === '' ? null : listePeriode.value };
+      etat = { ...etat, periode: valeurListe(listePeriode) };
       rendre(TOUT);
     });
     listePole.addEventListener('change', () => {
-      etat = { ...etat, pole: listePole.value === '' ? null : listePole.value };
+      etat = { ...etat, pole: valeurListe(listePole) };
       rendre(TOUT);
     });
     for (const bouton of boutons) {
@@ -1275,6 +1707,510 @@
     return { element: racineVue, monter, redessinerGraphiques };
   }
 
+  /** Vue CDV (ECR-003) : même construction que la Vue Département, avec ses filtres et son état propres. */
+  function creerVueCdv(document, donnees, dependances) {
+    const { moteur, Chart, horloge } = dependances;
+    const publique = donnees.version === 'public';
+    let etat = etatInitialCdv();
+    let modele = modeleCdv(donnees, etat, moteur);
+    const outils = outilsTableau(document);
+    const { cellule, ligneMessage, chevron } = outils;
+
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'cdv', 'aria-labelledby': 'titre-vue-cdv' });
+    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-cdv', class: 'titre-vue' }, 'Vue CDV'));
+
+    // Filtres
+    const listePeriode = creerListe(document, 'cdv-filtre-periode', 'periode', modele.filtres.periode);
+    const listePole = creerListe(document, 'cdv-filtre-pole', 'pole', modele.filtres.pole);
+    const boutonsPerimetre = creerBoutons(document, 'perimetre', Object.entries(PERIMETRES_CDV).map(([valeur, p]) => [valeur, p.libelle]), etat.perimetre);
+    const boutonsRegroupements = creerBoutons(document, 'regroupements', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.regroupements);
+    const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
+    const mention = creer(document, 'p', { class: 'indication mention', 'data-mention-cumul': true, hidden: true });
+    racineVue.appendChild(
+      creer(
+        document,
+        'div',
+        { class: 'filtres' },
+        filtreListe(document, listePeriode, 'Période'),
+        filtreListe(document, listePole, 'Pôle OGUR'),
+        filtreBoutons(document, 'Périmètre', boutonsPerimetre),
+        filtreBoutons(document, 'Regroupements', boutonsRegroupements),
+      ),
+    );
+    racineVue.appendChild(indication);
+    racineVue.appendChild(mention);
+
+    // Tuiles
+    const tuiles = creerTuiles(document, ['activites', 'regroupements', 'jh_interne', 'jh_at', 'total_jh'].map((cle) => [cle, modele.libelles[cle]]));
+    racineVue.appendChild(tuiles.element);
+
+    // Graphiques
+    function texte(classe, attributs) {
+      return creer(document, 'p', { class: classe, ...(attributs || {}) });
+    }
+    const carteBarres = creerCarte(document, 'JH par CDV', 'jh_par_cdv', 'carte-parents');
+    const messageBarre = texte('message-barre', { role: 'status', hidden: true });
+    carteBarres.element.appendChild(messageBarre);
+    const carteRepartition = creerCarte(document, 'Répartition des JH entre les 9 CDV', 'repartition_cdv', 'carte-groupes');
+    const legendeRepartition = texte('total-graphique');
+    const contexteRepartition = texte('legende-graphique');
+    const indicationRepartition = texte('indication');
+    const messagePart = texte('message-barre', { role: 'status', hidden: true });
+    carteRepartition.element.append(legendeRepartition, contexteRepartition, messagePart, indicationRepartition);
+    const carteFocus = creerCarte(document, 'Focus CDV 8', 'focus_cdv8', 'carte-focus');
+    const messageFocus = texte('legende-graphique', { hidden: true });
+    const indicationFocus = texte('indication');
+    carteFocus.element.append(messageFocus, indicationFocus);
+    const carteEvolution = creerCarte(document, 'Évolution des CDV', 'evolution_cdv', 'carte-evolution');
+    const indicationEvolution = texte('indication');
+    carteEvolution.element.appendChild(indicationEvolution);
+    racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteBarres.element, carteRepartition.element, carteFocus.element, carteEvolution.element));
+
+    // Détail par CDV
+    const titreDetail = creer(document, 'h3', {});
+    const indicationDetail = texte('indication');
+    const tableau = creer(document, 'table', { class: 'tableau-detail tableau-cdv' });
+    racineVue.appendChild(
+      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail-cdv' }, titreDetail, indicationDetail, creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+    );
+
+    // --- Graphiques Chart.js ---
+    const graphiques = {};
+
+    function donneesBarres() {
+      const barres = modele.parents.barres;
+      return {
+        labels: barres.map((b) => b.parent),
+        datasets: [
+          { label: 'JH interne', data: barres.map((b) => b.jh_interne), backgroundColor: SERIE_INTERNE },
+          { label: 'JH AT', data: barres.map((b) => b.jh_at), backgroundColor: SERIE_AT },
+        ],
+      };
+    }
+
+    function donneesRepartition() {
+      const parts = modele.repartition.parts;
+      return {
+        labels: parts.map((p) => p.parent),
+        datasets: [{ data: parts.map((p) => p.total), backgroundColor: parts.map((p) => p.couleur), borderWidth: 1 }],
+      };
+    }
+
+    function donneesFocus() {
+      const { socles, autres, couleurs } = modele.focus;
+      return {
+        labels: [`CDV ${CDV_FOCUS}`],
+        datasets: [
+          { label: 'Socles', data: [socles], backgroundColor: couleurs.socles },
+          { label: 'Autres activités', data: [autres], backgroundColor: couleurs.autres },
+        ],
+      };
+    }
+
+    function donneesEvolution() {
+      return {
+        labels: modele.evolution.axe.map((a) => a.libelle),
+        datasets: modele.evolution.series.map((s) => ({ label: s.libelle, data: s.valeurs, backgroundColor: s.couleur })),
+      };
+    }
+
+    const partRepresentee = (valeur) => formaterPart(valeur, modele.repartition.somme_parts);
+
+    function creerGraphiques() {
+      const communes = { responsive: true, maintainAspectRatio: false, animation: false };
+      graphiques.jh_par_cdv = new Chart(carteBarres.canvas, {
+        type: 'bar',
+        data: donneesBarres(),
+        options: {
+          ...communes,
+          indexAxis: 'y',
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          onClick: (evenement, elements) => {
+            if (elements && elements.length) designer(cibleBarreCdv(modele, elements[0].index), messageBarreTemporaire);
+          },
+          plugins: { tooltip: { callbacks: { label: infobulleJH } }, datalabels: { display: false } },
+        },
+      });
+      graphiques.repartition_cdv = new Chart(carteRepartition.canvas, {
+        type: 'pie',
+        data: donneesRepartition(),
+        options: {
+          ...communes,
+          onClick: (evenement, elements) => {
+            if (elements && elements.length) designer(ciblePart(modele, elements[0].index), messagePartTemporaire);
+          },
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { generateLabels: legendeCamembert(Chart, (libelle, valeur) => `${libelle} : ${formaterJH(valeur)} JH (${partRepresentee(valeur)})`) },
+            },
+            tooltip: { callbacks: { label: (c) => `${c.label} : ${formaterJH(c.parsed)} JH (${partRepresentee(c.parsed)})` } },
+            datalabels: {
+              display: (c) => Boolean((modele.repartition.parts[c.dataIndex] || {}).etiquette),
+              formatter: (valeur) => `${formaterJH(valeur)}\n${partRepresentee(valeur)}`,
+              color: (c) => (contrasteTexte((modele.repartition.parts[c.dataIndex] || { couleur: NEUTRE }).couleur) === 'blanc' ? BLANC : QUASI_NOIR),
+              textAlign: 'center',
+              font: { weight: 'bold' },
+            },
+          },
+        },
+      });
+      graphiques.focus_cdv8 = new Chart(carteFocus.canvas, {
+        type: 'bar',
+        data: donneesFocus(),
+        options: {
+          ...communes,
+          indexAxis: 'y',
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: {
+                // Légende « Socles : X JH (Y %) » ; vide quand le message « Aucune donnée CDV 8… » la remplace.
+                generateLabels(chart) {
+                  if (!modele.focus.legende) return [];
+                  return chart.data.datasets.map((jeu, i) => ({
+                    text: modele.focus.legende[i] || jeu.label,
+                    fontColor: Chart.defaults ? Chart.defaults.color : undefined,
+                    fillStyle: jeu.backgroundColor,
+                    strokeStyle: jeu.backgroundColor,
+                    hidden: typeof chart.isDatasetVisible === 'function' ? !chart.isDatasetVisible(i) : false,
+                    datasetIndex: i,
+                  }));
+                },
+              },
+            },
+            tooltip: { callbacks: { label: infobulleJH } },
+            datalabels: { display: false },
+          },
+        },
+      });
+      graphiques.evolution_cdv = new Chart(carteEvolution.canvas, {
+        type: 'bar',
+        data: donneesEvolution(),
+        options: {
+          ...communes,
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: {
+              callbacks: {
+                title: (elements) => (elements.length ? (modele.evolution.axe[elements[0].dataIndex] || { parent: '' }).parent : ''),
+                label: (c) => (modele.evolution.series[c.datasetIndex] || { infobulles: [] }).infobulles[c.dataIndex] || '',
+              },
+            },
+            datalabels: {
+              display: () => modele.evolution.etiquettes,
+              formatter: (valeur) => formaterJH(valeur),
+              anchor: 'end',
+              align: 'end',
+              font: { weight: 'bold' },
+            },
+          },
+        },
+      });
+    }
+
+    // --- Rendu ---
+    function rendreFiltres() {
+      listePeriode.value = etat.periode === null ? '' : etat.periode;
+      listePole.value = etat.pole === null ? '' : etat.pole;
+      marquerBoutons(boutonsPerimetre, 'perimetre', etat.perimetre);
+      marquerBoutons(boutonsRegroupements, 'regroupements', etat.regroupements);
+      indication.textContent = modele.indication;
+      mention.textContent = modele.mention_cumul_partiel || '';
+      mention.hidden = !modele.mention_cumul_partiel;
+    }
+
+    function rendreTuiles() {
+      for (const [cle, valeur] of Object.entries(modele.tuiles)) tuiles.valeurs[cle].textContent = valeur;
+      for (const [cle, libelle] of Object.entries(modele.libelles)) tuiles.libelles[cle].textContent = libelle;
+    }
+
+    function rendreTextes() {
+      carteBarres.titre.textContent = modele.textes.jh_par_cdv;
+      legendeRepartition.textContent = modele.repartition.legende;
+      contexteRepartition.textContent = modele.repartition.contexte;
+      indicationRepartition.textContent = modele.textes.indication_repartition;
+      messageFocus.textContent = modele.focus.message || '';
+      messageFocus.hidden = !modele.focus.message;
+      indicationFocus.textContent = modele.textes.indication_focus;
+      indicationEvolution.textContent = modele.textes.indication_evolution;
+      titreDetail.textContent = modele.textes.detail;
+      indicationDetail.textContent = modele.textes.indication_detail;
+    }
+
+    // Colonnes du niveau 2 ; le niveau 3 les recouvre : Collaborateur (3 colonnes), Pôle OGUR (2), JH.
+    const COLONNES_2 = [
+      ['code', 'Code'], ['activite', 'Activité'], ['nature', 'Nature'], ['objet_cout', 'Objet de coût'], ['effectif', 'Collaborateurs'],
+      ['jh_interne', 'JH interne'], ['jh_at', 'JH AT'], ['total', 'Total JH'],
+    ];
+    const COLONNES_3 = [['nom', 'Collaborateur', 3], ['pole', 'Pôle OGUR', 2], ['jh_interne', 'JH interne', 1], ['jh_at', 'JH AT', 1], ['total', 'Total JH', 1]];
+    const NUMERIQUES = ['effectif', 'jh_interne', 'jh_at', 'total'];
+
+    function rendreTableau() {
+      const moisColonnes = modele.tableau.mois;
+      const largeur = COLONNES_2.length + moisColonnes.length;
+      const entetesMois = () => moisColonnes.map((m) => cellule('th', libelleMois(m), { scope: 'col', class: 'nombre', 'data-mois': m }));
+      const cellulesMoisDOM = (ligne) => moisColonnes.map((m) => cellule('td', ligne.mois[m], { class: 'nombre' }));
+      const nombre = (valeur) => cellule('td', formaterJH(valeur), { class: 'nombre' });
+      const corps = creer(document, 'tbody', {});
+      if (modele.tableau.alerte) corps.appendChild(ligneMessage(modele.tableau.alerte, 'alerte', largeur));
+      if (modele.tableau.message) corps.appendChild(ligneMessage(modele.tableau.message, 'vide', largeur));
+      for (const bloc of modele.tableau.blocs) {
+        const tr = creer(
+          document,
+          'tr',
+          { class: 'niveau-1 bloc-cdv', 'data-niveau': '1', 'data-cle': bloc.cle, 'aria-expanded': bloc.deplie ? 'true' : 'false', tabindex: '0' },
+          creer(
+            document,
+            'td',
+            { colspan: String(largeur) },
+            chevron(bloc.deplie),
+            creer(document, 'span', { class: 'libelle' }, bloc.cle),
+            creer(document, 'span', { class: 'badge' }, bloc.badge),
+            creer(document, 'span', { class: 'resume' }, bloc.resume),
+          ),
+        );
+        tr.style.backgroundColor = bloc.fond;
+        tr.style.color = bloc.texte;
+        if (surlignage.estSurligne(bloc.cle)) tr.classList.add('surligne');
+        corps.appendChild(tr);
+        if (!bloc.activites) continue;
+        if (bloc.alerte) corps.appendChild(ligneMessage(bloc.alerte, 'alerte', largeur));
+        corps.appendChild(
+          creer(
+            document,
+            'tr',
+            { class: 'entete-niveau', 'data-entete': '2' },
+            ...COLONNES_2.map(([colonne, libelle]) => {
+              const classe = NUMERIQUES.includes(colonne) ? 'nombre' : null;
+              if (colonne === 'effectif' && publique) return cellule('th', libelle, { scope: 'col', class: classe, 'data-colonne': colonne });
+              return outils.enteteTriable(etat, '2', colonne, libelle, { classe });
+            }),
+            ...entetesMois(),
+          ),
+        );
+        for (const activite of bloc.activites) {
+          const attributs = { class: 'niveau-2', 'data-niveau': '2', 'data-cle': activite.cle, 'data-parent': bloc.cle };
+          if (activite.depliable) {
+            attributs['aria-expanded'] = activite.deplie ? 'true' : 'false';
+            attributs.tabindex = '0';
+          }
+          corps.appendChild(
+            creer(
+              document,
+              'tr',
+              attributs,
+              creer(document, 'td', {}, activite.depliable ? chevron(activite.deplie) : null, activite.code),
+              cellule('td', activite.activite),
+              cellule('td', activite.nature),
+              cellule('td', activite.objet_cout),
+              cellule('td', activite.effectif, { class: 'nombre' }),
+              nombre(activite.jh_interne),
+              nombre(activite.jh_at),
+              nombre(activite.total),
+              ...cellulesMoisDOM(activite),
+            ),
+          );
+          if (!activite.collaborateurs) continue;
+          if (activite.alerte) corps.appendChild(ligneMessage(activite.alerte, 'alerte', largeur));
+          corps.appendChild(
+            creer(
+              document,
+              'tr',
+              { class: 'entete-niveau', 'data-entete': '3' },
+              ...COLONNES_3.map(([colonne, libelle, colonnes]) =>
+                outils.enteteTriable(etat, '3', colonne, libelle, { classe: NUMERIQUES.includes(colonne) ? 'nombre' : null, colspan: colonnes > 1 ? String(colonnes) : null }),
+              ),
+              ...entetesMois(),
+            ),
+          );
+          for (const collaborateur of activite.collaborateurs) {
+            corps.appendChild(
+              creer(
+                document,
+                'tr',
+                { class: 'niveau-3', 'data-niveau': '3', 'data-cle': collaborateur.id_collaborateur },
+                cellule('td', collaborateur.nom, { colspan: '3' }),
+                cellule('td', collaborateur.pole, { colspan: '2' }),
+                nombre(collaborateur.jh_interne),
+                nombre(collaborateur.jh_at),
+                nombre(collaborateur.total),
+                ...cellulesMoisDOM(collaborateur),
+              ),
+            );
+          }
+        }
+      }
+      tableau.replaceChildren(corps);
+    }
+
+    /** Ne garde dépliés que les blocs et activités qui existent encore (SPEC-0005 section 7). */
+    function elaguerDeplies() {
+      const existants = [];
+      for (const bloc of modele.tableau.blocs) {
+        if (bloc.deplie) existants.push([bloc.cle]);
+        for (const activite of bloc.activites || []) if (activite.deplie) existants.push([bloc.cle, activite.cle]);
+      }
+      etat = { ...etat, deplies: existants };
+    }
+
+    function recalculer() {
+      modele = modeleCdv(donnees, etat, moteur);
+      elaguerDeplies();
+    }
+
+    function rendre(parties) {
+      recalculer();
+      if (parties.filtres) rendreFiltres();
+      if (parties.tuiles) rendreTuiles();
+      if (parties.textes) rendreTextes();
+      if (parties.graphiques) {
+        mettreAJourDonnees(graphiques.jh_par_cdv, donneesBarres());
+        mettreAJourDonnees(graphiques.repartition_cdv, donneesRepartition());
+        mettreAJourDonnees(graphiques.focus_cdv8, donneesFocus());
+        mettreAJourDonnees(graphiques.evolution_cdv, donneesEvolution());
+      }
+      if (parties.tableau) rendreTableau();
+    }
+
+    const TOUT = { filtres: true, tuiles: true, textes: true, graphiques: true, tableau: true };
+
+    // --- Interactions ---
+    const surlignage = creerSurlignage(horloge, (cle) => trouverLigne(tableau, '1', cle));
+    const messageBarreTemporaire = creerMessageTemporaire(horloge, messageBarre);
+    const messagePartTemporaire = creerMessageTemporaire(horloge, messagePart);
+
+    /** Clic sur une barre ou une part : déplie le bloc (jamais replié), le fait défiler et le surligne. */
+    function designer(cible, message) {
+      surlignage.effacer();
+      messageBarreTemporaire.effacer();
+      messagePartTemporaire.effacer();
+      if (cible.message) {
+        message.afficher(cible.message);
+        return;
+      }
+      etat = etatDeplie(etat, [cible.cle]);
+      surlignage.poser(cible.cle);
+      rendre({ tableau: true });
+      const tr = trouverLigne(tableau, '1', cible.cle);
+      if (tr) tr.scrollIntoView({ block: 'center' });
+    }
+
+    function activer(cible) {
+      const enTete = cible.closest('th[data-tri]');
+      if (enTete) {
+        const ligne = enTete.closest('tr[data-entete]');
+        if (ligne) {
+          etat = etatTrie(etat, ligne.getAttribute('data-entete'), enTete.getAttribute('data-tri'));
+          rendre({ tableau: true });
+        }
+        return;
+      }
+      const tr = cible.closest('tr[data-niveau]');
+      if (!tr) return;
+      const niveau = tr.getAttribute('data-niveau');
+      if (niveau === '1') {
+        surlignage.effacer();
+        etat = etatBascule(etat, [tr.getAttribute('data-cle')]);
+        rendre({ tableau: true });
+      } else if (niveau === '2' && !publique) {
+        // ECR-003 RN-5 : en version publique, une activité ne se déplie pas.
+        surlignage.effacer();
+        etat = etatBascule(etat, [tr.getAttribute('data-parent'), tr.getAttribute('data-cle')]);
+        rendre({ tableau: true });
+      }
+    }
+
+    brancherActivation(tableau, activer);
+    listePeriode.addEventListener('change', () => {
+      etat = { ...etat, periode: valeurListe(listePeriode) };
+      rendre(TOUT);
+    });
+    listePole.addEventListener('change', () => {
+      etat = { ...etat, pole: valeurListe(listePole) };
+      rendre(TOUT);
+    });
+    for (const [boutons, cle] of [[boutonsPerimetre, 'perimetre'], [boutonsRegroupements, 'regroupements']]) {
+      for (const bouton of boutons) {
+        bouton.addEventListener('click', () => {
+          const valeur = bouton.getAttribute(`data-${cle}`);
+          if (valeur === etat[cle]) return;
+          etat = { ...etat, [cle]: valeur };
+          rendre(TOUT);
+        });
+      }
+    }
+
+    // Premier rendu : les canvas doivent être dans le document avant la création des graphiques.
+    function monter() {
+      recalculer();
+      rendreFiltres();
+      rendreTuiles();
+      rendreTextes();
+      rendreTableau();
+      creerGraphiques();
+    }
+
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    return { element: racineVue, monter, redessinerGraphiques };
+  }
+
+  const VUES = [
+    { nom: 'departement', libelle: 'Vue Département', creer: creerVueDepartement },
+    { nom: 'cdv', libelle: 'Vue CDV', creer: creerVueCdv },
+  ];
+
+  /**
+   * Navigation entre les vues (ECR-001 RN-1 et RN-2) : la Vue Département à l'ouverture ; une vue est
+   * construite à sa première visite, puis seulement masquée quand on en sort, pour retrouver ses filtres,
+   * dépliages et tris quand on y revient.
+   */
+  function monterNavigation(document, application, donnees, dependances) {
+    const vues = {};
+    let active = null;
+    const entrees = VUES.map(({ nom, libelle }) => creer(document, 'button', { type: 'button', class: 'entree-navigation', 'data-vue': nom }, libelle));
+    const navigation = creer(document, 'nav', { class: 'navigation', 'aria-label': 'Vues' }, ...entrees);
+    application.replaceChildren(navigation);
+
+    function afficher(nom) {
+      if (nom === active) return;
+      let vue = vues[nom];
+      if (!vue) {
+        vue = VUES.find((v) => v.nom === nom).creer(document, donnees, dependances);
+        vues[nom] = vue;
+        application.appendChild(vue.element);
+        vue.monter();
+      }
+      if (active !== null) vues[active].element.hidden = true;
+      vue.element.hidden = false;
+      for (const entree of entrees) {
+        if (entree.getAttribute('data-vue') === nom) entree.setAttribute('aria-current', 'page');
+        else entree.removeAttribute('aria-current');
+      }
+      active = nom;
+    }
+
+    entrees.forEach((entree) => {
+      entree.addEventListener('click', () => {
+        try {
+          afficher(entree.getAttribute('data-vue'));
+        } catch (erreur) {
+          // Même état que RN-5 si la construction d'une vue échoue : aucune vue, même partielle.
+          afficherIllisible(document, application);
+          throw erreur;
+        }
+      });
+    });
+    afficher(VUES[0].nom);
+    return () => {
+      for (const vue of Object.values(vues)) vue.redessinerGraphiques();
+    };
+  }
+
   /** Lit #donnees, décode, puis rend la navigation et la Vue Département dans #application (ECR-001). */
   function demarrer(document, dependances) {
     const application = document.getElementById('application');
@@ -1296,15 +2232,8 @@
       remplirEntete(document, donnees);
       remplirPied(document, donnees);
 
-      const entree = creer(document, 'button', { type: 'button', class: 'entree-navigation', 'data-vue': 'departement', 'aria-current': 'page' }, 'Vue Département');
-      entree.addEventListener('click', () => {
-        // ECR-001 RN-2 : cliquer l'entrée active ne change rien (c'est la seule vue livrée).
-      });
-      const navigation = creer(document, 'nav', { class: 'navigation', 'aria-label': 'Vues' }, entree);
-      const vue = creerVueDepartement(document, donnees, dependances);
-      application.replaceChildren(navigation, vue.element);
-      vue.monter();
-      suivreTheme(dependances.Chart, document, vue.redessinerGraphiques);
+      const redessiner = monterNavigation(document, application, donnees, dependances);
+      suivreTheme(dependances.Chart, document, redessiner);
     } catch (erreur) {
       // ECR-001 RN-5 : même état que des données illisibles, sans vue même partielle ; l'erreur est
       // relancée pour rester visible dans la console du navigateur.
@@ -1327,6 +2256,10 @@
     etatInitialDepartement,
     modeleDepartement,
     cibleBarre,
+    etatInitialCdv,
+    modeleCdv,
+    ciblePart,
+    cibleBarreCdv,
     demarrer,
   };
 

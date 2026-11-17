@@ -297,10 +297,16 @@ def scanner(
 ) -> int:
     """Scan de la page publique ; rend le nombre de correspondances neutralisées par la liste d'exceptions.
 
+    Ce nombre compte les couples distincts (mot excepté, texte décodé et plié), et non chaque occurrence :
+    un même libellé présent dans plusieurs dictionnaires ou zones du bloc public (par exemple `activite` et
+    `libelle_activite`, SPEC-0005 section 8) ne compte qu'une fois par mot excepté ; deux mots exceptés
+    dans un même texte comptent deux (SPEC-0003 section 7, CA-52, CA-81, M-24). Ce comptage ne sert qu'à
+    la trace du rapport : la décision de bloquer n'en dépend pas.
+
     Lève ErreurBloquante à la première correspondance, avec son type et sa zone, sans le terme trouvé.
     """
     motifs = termes(table)
-    neutralisees = 0
+    neutralises: set[tuple[str, str]] = set()
     for zone in zones(page, noms_scripts):
         texte = plier(zone.texte)
         recherches: list[tuple[str, re.Pattern[str] | None]] = [
@@ -316,10 +322,10 @@ def scanner(
             continue
         for trouve in motifs.mots.finditer(texte):
             if trouve.group(0) in exceptions.mots:
-                neutralisees += 1
+                neutralises.add((trouve.group(0), texte))
             else:
                 _arreter(MOT_DE_NOM, zone.nom)
-    return neutralisees
+    return len(neutralises)
 
 
 def _arreter(type_correspondance: str, zone: str) -> None:

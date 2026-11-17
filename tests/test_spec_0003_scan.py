@@ -1,5 +1,5 @@
 """SPEC-0003 : scan anti-fuite de la page publique et liste d'exceptions (M-17, M-23, M-24) — CA-26 à CA-30,
-CA-47 à CA-52.
+CA-47 à CA-52, CA-81.
 
 Liste d'exceptions : toujours un fichier fictif écrit sous la racine temporaire du test ; le fichier réel
 `config/exceptions_antifuite.toml` n'est jamais lu.
@@ -7,6 +7,10 @@ Liste d'exceptions : toujours un fichier fictif écrit sous la racine temporaire
 Révision du 2026-11-13 (ADR-0006) : le jeu compte un troisième collaborateur fictif, pour que 2026-09 soit
 publié et que les libellés examinés figurent dans la page publique ; CA-64 à CA-66 (portée de la recherche
 par mot et par trigramme) sont ajoutés en fin de fichier. Ils échouent tant que le code ne les implémente pas.
+
+Révision du 2026-11-17 : la ligne du rapport s'écrit « correspondances neutralisées (mot, texte distinct) : N »
+et compte les couples (mot excepté, texte distinct) ; CA-52 vérifie désormais cette ligne exacte, CA-81 le
+comptage par couple. Ils échouent tant que le code ne les implémente pas.
 """
 
 import hashlib
@@ -17,6 +21,7 @@ from pathlib import Path
 
 import pytest
 from fabriques import (
+    MARTIN,
     Cellule,
     Chemins,
     Execution,
@@ -33,6 +38,7 @@ from fabriques_site import (
     RACINE_DEPOT,
     Json,
     alterer_bloc_public,
+    bloc,
     cle_exceptions,
     contient_mot,
     copier_site,
@@ -339,6 +345,33 @@ def test_liste_d_exceptions_invalide_arrete_sans_citer_la_valeur(
         assert interdit not in execution.tout.casefold(), interdit
 
 
+_LIGNE_NEUTRALISEES = re.compile(
+    r"correspondances neutralisées \(mot, texte distinct\) : (\d+)"
+)
+
+
+def correspondances_neutralisees(sortie_standard: str) -> int:
+    """Valeur de l'unique ligne « correspondances neutralisées (mot, texte distinct) : N » du rapport.
+
+    Espaces insécables ramenées à l'espace ; la ligne, débarrassée de son retrait, doit être exactement le
+    libellé suivi du nombre (SPEC-0003 section 7, M-24).
+    """
+    valeurs = [
+        int(trouve.group(1))
+        for ligne in sortie_standard.splitlines()
+        if (
+            trouve := _LIGNE_NEUTRALISEES.fullmatch(
+                re.sub(r"[\s\u00a0\u202f]+", " ", ligne).strip()
+            )
+        )
+    ]
+    assert len(valeurs) == 1, (
+        f"{len(valeurs)} ligne(s) « correspondances neutralisées (mot, texte distinct) : N » :\n"
+        + sortie_standard
+    )
+    return valeurs[0]
+
+
 # SPEC-0003 CA-52
 def test_rapport_trace_la_liste_d_exceptions_sans_la_citer(tmp_path: Path) -> None:
     chemins = preparer(tmp_path, jeu_scan(activite="Suivi Dupont"))
@@ -352,12 +385,51 @@ def test_rapport_trace_la_liste_d_exceptions_sans_la_citer(tmp_path: Path) -> No
     traces = "\n".join(
         ligne
         for ligne in execution.sortie.splitlines()
-        if "exception" in ligne.casefold() or "neutralis" in ligne.casefold()
+        if "exception" in ligne.casefold() or "entrée" in ligne.casefold()
     )
     traces = re.sub(r"[0-9a-f]{64}", "", traces)
     assert contient_entier_isole(traces, 2), traces
-    assert contient_entier_isole(traces, 1), traces
+    assert correspondances_neutralisees(execution.sortie) == 1
     for mot in ("dupont", "qwertz"):
+        assert mot not in execution.tout.casefold()
+
+
+def jeu_dupont_martin(activite: str) -> Jeu:
+    """Jeu de CA-26 complété de `Martin, Paul` : les noms de collaborateurs contiennent `dupont` et `martin`."""
+    sources = jeu_scan(activite=activite)
+    sources.saisies.append(
+        saisie(MARTIN, pole="A.5.1.0", activite="Réunion d'équipe", jh_interne=0.5)
+    )
+    return sources
+
+
+def dictionnaires_publics(sortie: Path) -> dict[str, list[Json]]:
+    html = (sortie / nom_page("public", "2026-09")).read_text(encoding="utf-8")
+    dictionnaires: dict[str, list[Json]] = bloc(html)["table"]["dictionnaires"]
+    return dictionnaires
+
+
+# SPEC-0003 CA-81
+@pytest.mark.parametrize(
+    ("libelle", "attendu"),
+    [("Revue Dupont Martin", 2), ("Suivi Dupont", 1)],
+    ids=["deux-mots-un-texte", "un-texte-dans-deux-colonnes"],
+)
+def test_correspondances_neutralisees_comptees_par_couple_mot_texte(
+    libelle: str, attendu: int, tmp_path: Path
+) -> None:
+    chemins = preparer(tmp_path, jeu_dupont_martin(libelle))
+    ecrire_exceptions(chemins, {cle_exceptions(): ["dupont", "martin"]})
+
+    execution, sortie = lancer(chemins, tmp_path)
+
+    assert execution.code == 0, execution.erreur
+    # Précondition : le libellé, sans code projet, figure une seule fois dans chacun des deux dictionnaires.
+    dictionnaires = dictionnaires_publics(sortie)
+    for colonne in ("activite", "libelle_activite"):
+        assert dictionnaires.get(colonne, []).count(libelle) == 1, colonne
+    assert correspondances_neutralisees(execution.sortie) == attendu
+    for mot in ("dupont", "martin"):
         assert mot not in execution.tout.casefold()
 
 

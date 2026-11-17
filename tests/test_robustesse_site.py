@@ -2,7 +2,9 @@
 (menaces M-17, M-20 et M-25 de docs/securite/menaces.md). Ils ne citent pas de critère d'acceptation.
 """
 
+import dataclasses
 import errno
+import json
 import os
 import re
 import shutil
@@ -12,9 +14,9 @@ import pytest
 from fabriques import Chemins
 from fabriques_site import DOSSIER_SITE, copier_site, fichiers, lancer_site, nom_page
 
-from indicateurs.antifuite import politique_au_format, zones
+from indicateurs.antifuite import ListeExceptions, politique_au_format, scanner, zones
 from indicateurs.livrables import lire_bibliotheques
-from indicateurs.modele import ErreurBloquante
+from indicateurs.modele import ErreurBloquante, LigneFaits
 from indicateurs.regles import GROUPE_CDV, GROUPES_ACTIVITE
 
 AFFICHAGE = (DOSSIER_SITE / "affichage.js").read_text(encoding="utf-8")
@@ -237,3 +239,63 @@ def test_echec_du_remplacement_de_la_page_publique(
     assert fichiers(sortie) == avant
     assert "aucune page n'est écrite" in execution.erreur.replace("’", "'")
     assert "La page publique a été remplacée" not in execution.erreur
+
+
+# --- Comptage des correspondances neutralisées (SRV-009) --------------------------------------------
+
+_PERSONNE = LigneFaits(
+    annee_mois="2026-09",
+    id_collaborateur="zzq_0001",
+    nom="Dupont, Jeanne",
+    est_prestataire=False,
+    pole="A.5.1.0",
+    parent="PIN-1 Instance",
+    cdv=None,
+    groupe_activite="PIN",
+    categorie="Autres activités",
+    activite="Réunion d'équipe",
+    objet_cout="ARCURB",
+    classification="",
+    poste_obc="ARCURB",
+    socle=False,
+    code_projet="",
+    cle_projet="",
+    etude="",
+    jh_interne=1.0,
+    jh_at=0.0,
+)
+
+
+def _page_publique(dictionnaires: dict[str, list[str]]) -> str:
+    bloc = {
+        "version": "public",
+        "table": {"colonnes": list(dictionnaires), "dictionnaires": dictionnaires},
+    }
+    return f'<html><body><script type="application/json" id="donnees">{json.dumps(bloc)}</script></body></html>'
+
+
+# M-24
+def test_correspondances_neutralisees_comptees_par_couple_mot_texte() -> None:
+    exceptions = ListeExceptions(frozenset({"dupont", "martin"}), 2, None)
+    table = [
+        _PERSONNE,
+        dataclasses.replace(_PERSONNE, id_collaborateur="zzq_0002", nom="Martin, Paul"),
+    ]
+    meme_texte = _page_publique(
+        {"activite": ["Suivi Dupont"], "libelle_activite": ["Suivi Dupont"]}
+    )
+    assert scanner(meme_texte, [], table, exceptions) == 1
+    deux_textes = _page_publique(
+        {
+            "activite": ["Suivi Dupont", "Revue Dupont"],
+            "libelle_activite": ["Suivi Dupont"],
+        }
+    )
+    assert scanner(deux_textes, [], table, exceptions) == 2
+    deux_mots_un_texte = _page_publique(
+        {
+            "activite": ["Revue Dupont Martin"],
+            "libelle_activite": ["Revue Dupont Martin"],
+        }
+    )
+    assert scanner(deux_mots_un_texte, [], table, exceptions) == 2

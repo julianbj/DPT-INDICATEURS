@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { FauxDocument, construireElement, visibles, choisir } = require('./faux_dom');
+const { FauxDocument, construireElement, visibles, choisir, cliquer } = require('./faux_dom');
 const { creerDoubleChart } = require('./double_chart');
 const { affichage, moteur, creerHorloge, ligne, bloc } = require('./outils');
 
@@ -73,4 +73,75 @@ test('une part masquée le reste, sous son nom, quand elle change de rang', () =
   choisir(liste(document, 'pole'), 'Q.1.0.0');
   assert.deepEqual(graphiques.graphique('groupes').data.labels, ['Veille']);
   assert.deepEqual(partsMasquees(graphiques), ['Veille']);
+});
+
+// Revue de code de la Vue CDV : dans les deux vues, une série masquée par la légende le reste sous son
+// libellé quand l'ordre ou la liste des séries change (Chart.js garde la visibilité par rang : un autre
+// mois serait masqué à sa place), y compris quand elle disparaît puis revient.
+const cdv = (n, valeurs) =>
+  ligne({ parent: `${n} - CDV ${n}`, cdv: n, groupe_activite: 'CDV', regroupement_departement: `${n} - CDV ${n}`, ordre_regroupement: n, ordre_parent: n, ...valeurs });
+const TABLE_CDV = [
+  cdv(3, { annee_mois: '2026-08', jh_interne: 2, jh_at: 1 }),
+  cdv(3, { annee_mois: '2026-09', jh_interne: 1, jh_at: 1 }),
+].map((l) => ({ ...l, libelle_activite: l.activite }));
+const AOUT = 'Août 2026';
+const SEPTEMBRE = 'Septembre 2026';
+
+/** Libellés des séries du graphique `nom`, et ceux des séries masquées. */
+function series(graphiques, nom) {
+  const graphique = graphiques.graphique(nom);
+  const libelles = graphique.data.datasets.map((d) => d.label);
+  return { libelles, masquees: libelles.filter((_, i) => !graphique.isDatasetVisible(i)) };
+}
+
+function monterCdv() {
+  const page = monter(TABLE_CDV);
+  cliquer(visibles(page.document, 'nav [data-vue="cdv"]')[0]);
+  return page;
+}
+
+test('Vue CDV : un mois masqué le reste sous son libellé quand la période change, même après avoir disparu', () => {
+  const { document, graphiques } = monterCdv();
+  assert.deepEqual(series(graphiques, 'evolution_cdv').libelles, [AOUT, SEPTEMBRE]);
+  graphiques.cliquerLegende(graphiques.graphique('evolution_cdv'), 1);
+  assert.deepEqual(series(graphiques, 'evolution_cdv').masquees, [SEPTEMBRE]);
+
+  // Septembre passe du rang 1 au rang 0 : il reste masqué.
+  choisir(liste(document, 'periode'), '2026-09');
+  assert.deepEqual(series(graphiques, 'evolution_cdv'), { libelles: [SEPTEMBRE], masquees: [SEPTEMBRE] });
+
+  // Août prend le rang 0 : il n'hérite pas du masquage de Septembre.
+  choisir(liste(document, 'periode'), '2026-08');
+  assert.deepEqual(series(graphiques, 'evolution_cdv'), { libelles: [AOUT], masquees: [] });
+
+  // Septembre, absent, revient : toujours masqué ; Août reste visible.
+  choisir(liste(document, 'periode'), '');
+  assert.deepEqual(series(graphiques, 'evolution_cdv'), { libelles: [AOUT, SEPTEMBRE], masquees: [SEPTEMBRE] });
+});
+
+test('Vue CDV : un mois masqué qui disparaît ne masque pas le mois qui prend son rang', () => {
+  const { document, graphiques } = monterCdv();
+  graphiques.cliquerLegende(graphiques.graphique('evolution_cdv'), 0);
+  assert.deepEqual(series(graphiques, 'evolution_cdv').masquees, [AOUT]);
+  choisir(liste(document, 'periode'), '2026-09');
+  assert.deepEqual(series(graphiques, 'evolution_cdv'), { libelles: [SEPTEMBRE], masquees: [] });
+  choisir(liste(document, 'periode'), '');
+  assert.deepEqual(series(graphiques, 'evolution_cdv'), { libelles: [AOUT, SEPTEMBRE], masquees: [AOUT] });
+});
+
+test('les Vues Département et CDV gardent de la même façon une série masquée après un changement de filtre', () => {
+  /** Masque la série de rang 1 par la légende, choisit `2026-09`, puis revient à tous les mois. */
+  function masquerPuisFiltrer(document, graphiques, nom) {
+    graphiques.cliquerLegende(graphiques.graphique(nom), 1);
+    const masquee = series(graphiques, nom).masquees;
+    choisir(liste(document, 'periode'), '2026-09');
+    const apresFiltre = series(graphiques, nom).masquees;
+    choisir(liste(document, 'periode'), '');
+    return { masquee, apresFiltre, apresRetour: series(graphiques, nom).masquees };
+  }
+  const departement = monter(TABLE_CDV);
+  const vueCdv = monterCdv();
+  // Vue Département : la série JH AT ; Vue CDV : le mois Septembre 2026, qui change de rang.
+  assert.deepEqual(masquerPuisFiltrer(departement.document, departement.graphiques, 'parents'), { masquee: ['JH AT'], apresFiltre: ['JH AT'], apresRetour: ['JH AT'] });
+  assert.deepEqual(masquerPuisFiltrer(vueCdv.document, vueCdv.graphiques, 'evolution_cdv'), { masquee: [SEPTEMBRE], apresFiltre: [SEPTEMBRE], apresRetour: [SEPTEMBRE] });
 });

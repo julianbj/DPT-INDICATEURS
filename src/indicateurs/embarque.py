@@ -14,9 +14,14 @@ Les colonnes d'affichage de la Vue Département sont calculées ici, jamais en J
   SPEC-0001, puis `Non classé`) ;
 - `ordre_parent` : rang du `parent` (Parents de CDV par numéro, puis les autres dans l'ordre de leur groupe,
   `Non classé` en dernier, alphabétiques à l'intérieur d'un groupe).
+
+La colonne d'affichage de la Vue CDV (SPEC-0005 section 8) l'est aussi :
+- `libelle_activite` : l'`activite` privée de son `code_projet` de tête et des espaces et tirets qui le
+  suivent ; l'`activite` elle-même quand `code_projet` est vide ou quand le retrait ne laisse rien.
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
@@ -27,7 +32,14 @@ from indicateurs.publique import LignePublique, TablePublique
 from indicateurs.regles import GROUPE_CDV, GROUPES_ACTIVITE, replier
 
 NON_CLASSE = "Non classé"
-COLONNES_AFFICHAGE = ("regroupement_departement", "ordre_regroupement", "ordre_parent")
+# SPEC-0005 CA-42 : espaces et tirets -, – (U+2013), — (U+2014) retirés après le code projet.
+_SEPARATEUR_TETE = re.compile(r"^[\s\-–—]+")
+COLONNES_AFFICHAGE = (
+    "regroupement_departement",
+    "ordre_regroupement",
+    "ordre_parent",
+    "libelle_activite",
+)
 
 type Version = Literal["nominatif", "public"]
 type Valeur = str | int | float | bool | None
@@ -75,6 +87,14 @@ def regroupement_departement(parent: str, cdv: int | None, groupe: str) -> str:
     if cdv is not None:
         return parent
     return groupe or NON_CLASSE
+
+
+def libelle_activite(activite: str, code_projet: str) -> str:
+    """L'activité sans son code projet de tête ni les espaces et tirets qui le suivent (SPEC-0005 §8)."""
+    if not code_projet or not activite.startswith(code_projet):
+        return activite
+    reste = _SEPARATEUR_TETE.sub("", activite[len(code_projet) :], count=1)
+    return reste or activite
 
 
 def _cle_tri(cdv: int | None, groupe: str, libelle: str) -> tuple[int, int, str, str]:
@@ -168,7 +188,12 @@ def _table_avec_affichage(
         cle = regroupement_departement(ligne.parent, ligne.cdv, ligne.groupe_activite)
         valeurs.append(
             [getattr(ligne, c) for c in colonnes_source]
-            + [cle, rang_regroupement[cle], rang_parent[ligne.parent]]
+            + [
+                cle,
+                rang_regroupement[cle],
+                rang_parent[ligne.parent],
+                libelle_activite(ligne.activite, ligne.code_projet),
+            ]
         )
     return encoder_table([*colonnes_source, *COLONNES_AFFICHAGE], valeurs)
 

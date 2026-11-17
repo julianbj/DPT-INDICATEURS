@@ -422,6 +422,6 @@ def lignes_rapport(livraison: Livraison) -> list[str]:
             f"SHA-256 {exceptions.sha256}"
         )
         lignes.append(
-            f"  correspondances neutralisées par la liste d'exceptions : {livraison.neutralisees}"
+            f"  correspondances neutralisées (mot, texte distinct) : {livraison.neutralisees}"
         )
     return lignes

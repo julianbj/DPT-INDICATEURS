@@ -1,6 +1,6 @@
 'use strict';
-// Aides partagées des tests JS (SPEC-0003, SPEC-0004) : chargement des scripts du site, horloge injectée,
-// lignes de table synthétiques, encodage d'un bloc de données, formats attendus.
+// Aides partagées des tests JS (SPEC-0003, SPEC-0004, SPEC-0005) : chargement des scripts du site, horloge
+// injectée, lignes de table synthétiques, encodage d'un bloc de données, formats attendus.
 // Interface attendue des scripts du site : voir tests/js/README.md.
 
 const path = require('node:path');
@@ -67,14 +67,29 @@ const COLONNES_FAITS = [
   'categorie', 'activite', 'objet_cout', 'classification', 'poste_obc', 'socle', 'code_projet', 'cle_projet',
   'etude', 'jh_interne', 'jh_at',
 ];
-const COLONNES_AFFICHAGE = ['regroupement_departement', 'ordre_regroupement', 'ordre_parent'];
+const COLONNES_AFFICHAGE = ['regroupement_departement', 'ordre_regroupement', 'ordre_parent', 'libelle_activite'];
+
+/**
+ * Libellé d'activité par défaut d'une ligne synthétique (SPEC-0005 section 8) : l'activité privée de son
+ * code projet de tête et de la suite d'espaces et de tirets (`-`, U+2013, U+2014) qui le suit ; l'activité
+ * elle-même sans code projet, ou quand le retrait ne laisse rien. Donnée de test seulement : la page reçoit
+ * cette colonne toute calculée par Python et ne la recalcule jamais.
+ */
+function libelleActiviteParDefaut(activite, codeProjet) {
+  if (typeof activite !== 'string' || !codeProjet || !activite.startsWith(codeProjet)) return activite;
+  const reste = activite.slice(codeProjet.length).replace(/^[\s\-\u2013\u2014]+/u, '');
+  return reste === '' ? activite : reste;
+}
 
 /**
  * Ligne de table décodée (version nominative), avec les colonnes d'affichage calculées en Python
- * (SPEC-0004 section 7). Les valeurs par défaut décrivent une saisie hors CDV du groupe « PIN ».
+ * (SPEC-0004 section 7, SPEC-0005 section 8). Les valeurs par défaut décrivent une saisie hors CDV du
+ * groupe « PIN ». `libelle_activite` est toujours présente : sans valeur fournie, elle est déduite de
+ * `activite` et `code_projet` (`libelleActiviteParDefaut`) ; une valeur fournie dans `valeurs` est gardée
+ * telle quelle.
  */
 function ligne(valeurs = {}) {
-  return {
+  const base = {
     annee_mois: '2026-09',
     id_collaborateur: 'qaa_0001',
     nom: 'Fictif, Alpha',
@@ -99,6 +114,8 @@ function ligne(valeurs = {}) {
     ordre_parent: 10,
     ...valeurs,
   };
+  if (!('libelle_activite' in valeurs)) base.libelle_activite = libelleActiviteParDefaut(base.activite, base.code_projet);
+  return base;
 }
 
 /** Ligne de la table publique : sans `id_collaborateur`, `nom` ni `est_prestataire` (SPEC-0003 section 4). */
@@ -189,6 +206,7 @@ module.exports = {
   affichage,
   reference,
   creerHorloge,
+  libelleActiviteParDefaut,
   ligne,
   lignePublique,
   donnees,

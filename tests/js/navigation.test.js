@@ -125,12 +125,13 @@ function cliquerBarre(graphiques, parent) {
 // --- ECR-001 — Coquille du site ---------------------------------------------------------------------
 
 // ECR-001 RN-1
+// Révision SPEC-0005 : la navigation compte deux entrées (donnée `vues`) ; la vue initiale reste la Vue Département.
 test('ouverture avec des données décodées : Vue Département, filtres à leur valeur initiale', () => {
   const { document } = monter();
   const entrees = visibles(document, 'nav [data-vue]');
-  assert.equal(entrees.length, 1);
-  assert.equal(texte(entrees[0]), 'Vue Département');
+  assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département', 'Vue CDV']);
   assert.equal(entrees[0].getAttribute('aria-current'), 'page');
+  assert.notEqual(entrees[1].getAttribute('aria-current'), 'page');
   vue(document);
   assert.equal(liste(document, 'periode').value, '');
   assert.equal(liste(document, 'pole').value, '');
@@ -166,18 +167,19 @@ test('bloc de données absent ou illisible : message « données illisibles » �
 });
 
 // SPEC-0003 CA-37
+// Révision SPEC-0005 : la Vue CDV est livrée ; ECR-001, donnée `vues` : « Vue Département » puis « Vue CDV ».
 test('la navigation ne contient que les vues livrées, sans entrée désactivée', () => {
   for (const version of ['nominatif', 'public']) {
     const table = version === 'public' ? versionPublique(TABLE) : TABLE;
     const { document } = monter({ table, version });
     const entrees = document.querySelectorAll('nav [data-vue]');
-    assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département'], version);
+    assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département', 'Vue CDV'], version);
     for (const e of entrees) {
       assert.equal(e.hasAttribute('disabled'), false);
       assert.notEqual(e.getAttribute('aria-disabled'), 'true');
     }
     const nav = document.querySelector('nav');
-    assert.doesNotMatch(norm(nav.textContent), /à venir|Collaborateur|Prestataire|CDV|Projet|OBC/i);
+    assert.doesNotMatch(norm(nav.textContent), /à venir|Collaborateur|Prestataire|Projet|OBC/i);
   }
 });
 
@@ -470,6 +472,71 @@ test('erreur pendant le premier rendu : même message que des données illisible
     assert.equal(visibles(document, '[data-tuile]').length, 0, `${cas} : aucune tuile`);
     assert.ok(!sousTitre(document).includes(CHARGEMENT), `${cas} : le sous-titre ne dit plus « ${CHARGEMENT} »`);
   }
+});
+
+// --- Révision du 2026-11-17 : erreur au premier rendu d'une vue ouverte après le démarrage -----------
+
+/**
+ * Double du moteur : délègue au vrai moteur, sauf au premier appel qui suit `armer()`, qui lève. Armé juste
+ * avant le premier clic sur « Vue CDV », il lève donc au premier rendu de la Vue CDV, et seulement là.
+ */
+function moteurQuiLeveUneFois() {
+  const reel = moteur();
+  const etat = { arme: false, leves: 0 };
+  const double = Object.assign(Object.create(reel), {
+    agreger(...args) {
+      if (etat.arme) {
+        etat.arme = false;
+        etat.leves += 1;
+        throw new Error('échec simulé du premier rendu de la Vue CDV (test)');
+      }
+      return reel.agreger(...args);
+    },
+  });
+  return { double, etat, armer: () => { etat.arme = true; } };
+}
+
+/** Éléments propres aux Vues Département et CDV, masqués ou non (points d'accroche du README). */
+const ELEMENTS_DES_VUES = [
+  '[data-vue-contenu]',
+  'select[data-filtre]',
+  'canvas',
+  '[data-graphique]',
+  '[data-niveau]',
+  '[data-entete]',
+  '[data-tuile]',
+  'button[data-perimetre]',
+  'button[data-regroupements]',
+  '[data-section]',
+  '[data-indication]',
+];
+
+// SPEC-0003 CA-82
+// ECR-001 RN-5
+test('erreur au premier rendu de la Vue CDV, au premier clic : toute la page passe en « données illisibles »', () => {
+  const { double, etat, armer } = moteurQuiLeveUneFois();
+  const { document, erreur } = monterCoquille({ dependances: { moteur: double } });
+
+  // Précondition : la page s'est ouverte sur la Vue Département, sans erreur.
+  assert.equal(erreur, null, 'le démarrage ne lève pas');
+  assert.equal(visibles(document, '[data-vue-contenu="departement"]').length, 1, 'Vue Département affichée');
+  assert.ok(!contientMessage(document, ILLISIBLES), 'pas de message d’erreur avant le clic');
+  const entreeCdv = visibles(document, 'nav [data-vue="cdv"]')[0];
+  assert.ok(entreeCdv, 'entrée « Vue CDV » absente');
+
+  armer();
+  try {
+    cliquer(entreeCdv);
+  } catch {
+    // Seul l'état du document est jugé : une exception propagée par le gestionnaire ne fait pas le résultat.
+  }
+  assert.equal(etat.leves, 1, 'le double doit avoir levé au premier rendu de la Vue CDV');
+
+  assert.ok(contientMessage(document, ILLISIBLES), 'message « données illisibles » attendu');
+  for (const selecteur of ELEMENTS_DES_VUES) {
+    assert.equal(document.querySelectorAll(selecteur).length, 0, `aucun élément ${selecteur}, même masqué`);
+  }
+  assert.ok(!sousTitre(document).includes(CHARGEMENT), `le sous-titre ne dit pas « ${CHARGEMENT} »`);
 });
 
 // SPEC-0003 CA-62

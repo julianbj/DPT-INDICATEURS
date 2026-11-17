@@ -168,6 +168,20 @@ Fichier de versions `src/indicateurs/site/vendor/versions.toml` :
 Feuille de style `style.css` : une couleur littérale (hexadécimale, `rgb(`, `hsl(`) n'est admise que dans la
 déclaration d'une des 16 variables de marque, de `--cdv-1` à `--cdv-9`, d'une variable `--neutre-…` (tons
 neutres de chaque thème) ou `--texte-sur-…` (deux couleurs de texte sur fond de marque).
+
+---------------------------------------------------------------------------------------------------------
+SPEC-0005 (Vue CDV) : interface attendue par `test_spec_0005_embarque.py` et `tests/js/vue_cdv.test.js`,
+`tests/js/navigation_cdv.test.js` (partie JS : tests/js/README.md, section « Vue CDV »).
+    Colonne d'affichage `libelle_activite` (SRV-007), dans la table embarquée des deux versions, après
+        `regroupement_departement`, `ordre_regroupement` et `ordre_parent` ; texte, donc encodée par
+        dictionnaire (`table.dictionnaires["libelle_activite"]`). Valeur : l'`activite` privée de son
+        `code_projet` de tête et des espaces et tirets qui le suivent ; l'`activite` quand `code_projet` est
+        vide ou quand le retrait ne laisse rien.
+    Colonnes de la table publique embarquée : exactement les 16 champs de `LignePublique` et les quatre
+        colonnes d'affichage ; clés du bloc public inchangées (version, meta, table, effectifs, indicateurs,
+        budget_obc) ; `effectifs` = les seules combinaisons (mois, pôle) de `composer_publique(table).effectifs`.
+    Le bloc public reste préparé par `embarque.bloc_donnees(...)`, appelé par attribut de module : le test
+        de CA-36 l'enveloppe pour remplacer une valeur du dictionnaire `libelle_activite` après préparation.
 """
 
 from pathlib import Path
