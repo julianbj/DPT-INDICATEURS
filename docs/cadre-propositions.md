@@ -14,3 +14,8 @@
 - Constat : un projet qui traite des données nominatives réelles (exports déposés dans le dépôt, ignorés par git) les expose aux agents : `Read` est autorisé sans restriction et `protect-secrets.sh` ne couvre que les secrets. Lecture effective de données nominatives pendant la reprise du projet (menace M-1, `docs/securite/menaces.md`).
 - Proposition : mécanisme générique « données protégées » : motifs déclarés par le projet (fichier lu par un hook), traduits en règles `deny` et en blocage des commandes Bash. Adaptation locale faite : règles `deny` dans `.claude/settings.json` et hook `.claude/hooks/protect-donnees.sh` (divergence à résorber). Limite constatée : blocage par motif dans le texte de la commande, donc faux positifs quand une commande écrit de la documentation qui cite ces motifs (passer par l'outil d'édition).
 - Fichiers du cadre concernés : `.claude/settings.json`, `.claude/hooks/`.
+
+## 2026-11-15 — `protect-secrets.sh` : faux positif sur `.key` en JavaScript
+- Constat : le motif `[\w.-]*\.(?:pem|key)` bloque toute commande Bash qui contient un accès de propriété JavaScript comme `evenement.key` (gestion du clavier), pris pour un fichier de clé privée. Rencontré une fois pendant l'implémentation de la Vue CDV ; contourné en écrivant le script dans un fichier.
+- Proposition : n'accepter comme nom de fichier de clé que ce qui ressemble à un chemin (présence d'un `/`, d'une extension seule après un nom sans point interne, ou mot isolé suivi d'un espace ou de la fin de commande), ou exclure les motifs `\w+\.key\b` suivis de `(`, `)`, `===`, `==`, `;`.
+- Fichiers du cadre concernés : `.claude/hooks/protect-secrets.sh`.
