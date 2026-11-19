@@ -1,5 +1,5 @@
 'use strict';
-// Aides partagées des tests JS (SPEC-0003, SPEC-0004, SPEC-0005) : chargement des scripts du site, horloge
+// Aides partagées des tests JS (SPEC-0003 à SPEC-0007) : chargement des scripts du site, horloge
 // injectée, lignes de table synthétiques, encodage d'un bloc de données, formats attendus.
 // Interface attendue des scripts du site : voir tests/js/README.md.
 
@@ -67,7 +67,12 @@ const COLONNES_FAITS = [
   'categorie', 'activite', 'objet_cout', 'classification', 'poste_obc', 'socle', 'code_projet', 'cle_projet',
   'etude', 'jh_interne', 'jh_at',
 ];
-const COLONNES_AFFICHAGE = ['regroupement_departement', 'ordre_regroupement', 'ordre_parent', 'libelle_activite'];
+const COLONNES_AFFICHAGE = ['regroupement_departement', 'ordre_regroupement', 'ordre_parent', 'libelle_activite', 'est_projet', 'libelle_projet'];
+/** Colonnes d'affichage de la seule table nominative (SPEC-0008 section 9). */
+const COLONNES_AFFICHAGE_NOMINATIVES = ['rang_categorie'];
+
+/** Rang d'affichage des catégories exclusives (SPEC-0008 section 9), tel que Python le calcule. */
+const RANGS_CATEGORIE = { Projets: 1, 'Activités projets terminés': 2, 'Autres activités': 3 };
 
 /**
  * Libellé d'activité par défaut d'une ligne synthétique (SPEC-0005 section 8) : l'activité privée de son
@@ -83,10 +88,14 @@ function libelleActiviteParDefaut(activite, codeProjet) {
 
 /**
  * Ligne de table décodée (version nominative), avec les colonnes d'affichage calculées en Python
- * (SPEC-0004 section 7, SPEC-0005 section 8). Les valeurs par défaut décrivent une saisie hors CDV du
- * groupe « PIN ». `libelle_activite` est toujours présente : sans valeur fournie, elle est déduite de
- * `activite` et `code_projet` (`libelleActiviteParDefaut`) ; une valeur fournie dans `valeurs` est gardée
- * telle quelle.
+ * (SPEC-0004 section 7, SPEC-0005 section 8, SPEC-0006 section 9). Les valeurs par défaut décrivent une
+ * saisie hors CDV du groupe « PIN ». `libelle_activite` est toujours présente : sans valeur fournie, elle est
+ * déduite de `activite` et `code_projet` (`libelleActiviteParDefaut`) ; une valeur fournie dans `valeurs` est
+ * gardée telle quelle. De même pour `est_projet` (par défaut : `categorie === 'Projets'`) et
+ * `libelle_projet` (par défaut : le `libelle_activite` de la ligne quand `cle_projet` est non vide, `''`
+ * sinon ; un test dont un projet a plusieurs activités fournit la valeur, identique sur toutes ses lignes),
+ * et pour `rang_categorie` (SPEC-0008 section 9, par défaut : `RANGS_CATEGORIE[categorie]`).
+ * Données de test seulement : la page reçoit ces colonnes toutes calculées par Python.
  */
 function ligne(valeurs = {}) {
   const base = {
@@ -115,27 +124,39 @@ function ligne(valeurs = {}) {
     ...valeurs,
   };
   if (!('libelle_activite' in valeurs)) base.libelle_activite = libelleActiviteParDefaut(base.activite, base.code_projet);
+  if (!('est_projet' in valeurs)) base.est_projet = base.categorie === 'Projets';
+  if (!('libelle_projet' in valeurs)) base.libelle_projet = base.cle_projet ? base.libelle_activite : '';
+  if (!('rang_categorie' in valeurs)) base.rang_categorie = RANGS_CATEGORIE[base.categorie] ?? null;
   return base;
 }
 
-/** Ligne de la table publique : sans `id_collaborateur`, `nom` ni `est_prestataire` (SPEC-0003 section 4). */
+/**
+ * Ligne de la table publique : sans `id_collaborateur`, `nom` ni `est_prestataire` (SPEC-0003 section 4), ni
+ * `rang_categorie`, colonne de la seule table nominative (SPEC-0008 section 9).
+ */
 function lignePublique(valeurs = {}) {
   const l = ligne(valeurs);
   delete l.id_collaborateur;
   delete l.nom;
   delete l.est_prestataire;
+  delete l.rang_categorie;
   return l;
 }
 
-/** Données décodées telles que les rend `decoder` (SRV-012). */
-function donnees(table, { version = 'nominatif', effectifs = [] } = {}) {
+/**
+ * Données décodées telles que les rend `decoder` (SRV-012). `indicateurs` (SPEC-0002, schéma de
+ * `tests/conftest.py`) et `postes_obc` (SPEC-0007 section 8) valent `{}` et `[]` par défaut : les Vues
+ * Département et CDV n'en lisent rien.
+ */
+function donnees(table, { version = 'nominatif', effectifs = [], indicateurs = {}, postes_obc = [], budget_obc = [], meta = META } = {}) {
   return {
     version,
-    meta: META,
+    meta,
     table,
     effectifs: version === 'public' ? effectifs : undefined,
-    indicateurs: {},
-    budget_obc: [],
+    indicateurs,
+    budget_obc,
+    postes_obc,
   };
 }
 
@@ -152,7 +173,7 @@ const META = {
 
 /** Encode une table selon le format du bloc de données (tests/js/README.md) : dictionnaire par colonne texte. */
 function encoderTable(lignes) {
-  const colonnes = lignes.length ? Object.keys(lignes[0]) : [...COLONNES_FAITS, ...COLONNES_AFFICHAGE];
+  const colonnes = lignes.length ? Object.keys(lignes[0]) : [...COLONNES_FAITS, ...COLONNES_AFFICHAGE, ...COLONNES_AFFICHAGE_NOMINATIVES];
   const dictionnaires = {};
   for (const c of colonnes) {
     if (lignes.some((l) => typeof l[c] === 'string')) dictionnaires[c] = [...new Set(lignes.map((l) => l[c]))];
@@ -164,12 +185,33 @@ function encoderTable(lignes) {
   };
 }
 
-/** Bloc de données complet (JSON) d'une page, pour la couche DOM. */
-function bloc(table, { version = 'nominatif', effectifs = [] } = {}) {
-  const contenu = { version, meta: META, table: encoderTable(table), indicateurs: {}, budget_obc: [] };
+/** Bloc de données complet (JSON) d'une page, pour la couche DOM ; mêmes options que `donnees`. */
+function bloc(table, { version = 'nominatif', effectifs = [], indicateurs = {}, postes_obc = [], budget_obc = [], meta = META } = {}) {
+  const contenu = { version, meta, table: encoderTable(table), indicateurs, budget_obc, postes_obc };
   if (version === 'public') contenu.effectifs = effectifs;
   return JSON.stringify(contenu);
 }
+
+/**
+ * Entrées de navigation attendues (ECR-001, donnée `vues`, révision SPEC-0008 et SPEC-0009) : texte et valeur de
+ * `data-vue`, dans l'ordre. La version publique n'a ni la Vue Collaborateur ni la Vue Prestataire.
+ */
+const ENTREES_NAVIGATION = {
+  nominatif: [
+    ['Vue Département', 'departement'],
+    ['Vue CDV', 'cdv'],
+    ['Vue Projet', 'projet'],
+    ['Vue OBC', 'obc'],
+    ['Vue Collaborateur', 'collaborateur'],
+    ['Vue Prestataire', 'prestataire'],
+  ],
+  public: [
+    ['Vue Département', 'departement'],
+    ['Vue CDV', 'cdv'],
+    ['Vue Projet', 'projet'],
+    ['Vue OBC', 'obc'],
+  ],
+};
 
 // --- Formats attendus (SPEC-0003 section 10) ------------------------------------------------------
 
@@ -201,6 +243,9 @@ module.exports = {
   FICHIER_REFERENCE,
   COLONNES_FAITS,
   COLONNES_AFFICHAGE,
+  COLONNES_AFFICHAGE_NOMINATIVES,
+  RANGS_CATEGORIE,
+  ENTREES_NAVIGATION,
   META,
   moteur,
   affichage,

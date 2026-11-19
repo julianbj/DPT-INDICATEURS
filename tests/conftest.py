@@ -182,6 +182,41 @@ SPEC-0005 (Vue CDV) : interface attendue par `test_spec_0005_embarque.py` et `te
         budget_obc) ; `effectifs` = les seules combinaisons (mois, pôle) de `composer_publique(table).effectifs`.
     Le bloc public reste préparé par `embarque.bloc_donnees(...)`, appelé par attribut de module : le test
         de CA-36 l'enveloppe pour remplacer une valeur du dictionnaire `libelle_activite` après préparation.
+
+---------------------------------------------------------------------------------------------------------
+SPEC-0006 (Vue Projet) et SPEC-0007 (Vue OBC) : interface attendue par `test_spec_0006_embarque.py`,
+`test_spec_0007_embarque.py` et `tests/js/vue_projet.test.js`, `navigation_projet.test.js`, `vue_obc.test.js`,
+`navigation_obc.test.js` (partie JS : tests/js/README.md, sections « Vue Projet » et « Vue OBC »).
+    Colonnes d'affichage (SRV-007), dans la table embarquée des deux versions, après `libelle_activite` :
+        `est_projet` (booléen, non encodé : `categorie == "Projets"`) et `libelle_projet` (texte, encodé par
+        dictionnaire : le `libelle_activite` de l'activité de catégorie `Projets` de plus grand Total JH de la
+        `cle_projet` sur la table embarquée, le premier alphabétique à égalité ; identique sur toutes les
+        lignes de la clé ; `""` sans `cle_projet`). Colonnes de la table publique embarquée : les 16 champs de
+        `LignePublique` et ces six colonnes d'affichage.
+    Clé `postes_obc` du bloc (deux versions), en plus des clés existantes (`budget_obc` reste) :
+        [ { "poste_obc", "libelle", "budgete", "hors_socle", "budget_interne", "budget_at", "budget_total" } ]
+        dans l'ordre : objets du budget (ordre du fichier, `budgete` vrai, budgets en nombres), autres
+        `poste_obc` de la table hors `Hors Socle` (alphabétique, vide en dernier, libellé « Non renseigné »,
+        `budgete` faux, budgets `null`), puis `Hors Socle` s'il a une ligne (« Projets hors socle »,
+        `hors_socle` vrai, budgets `null`). Rapprochement par égalité exacte du texte nettoyé.
+    Clés du bloc public : version, meta, table, effectifs, indicateurs, budget_obc, postes_obc ; `effectifs`
+        et `indicateurs` inchangés. Les tests de CA-50 (SPEC-0006) et CA-32 (SPEC-0007) enveloppent
+        `embarque.bloc_donnees` pour altérer `table.dictionnaires["libelle_projet"]` ou
+        `postes_obc[0]["libelle"]` après préparation.
+
+---------------------------------------------------------------------------------------------------------
+SPEC-0008 (Vue Collaborateur) et SPEC-0009 (Vue Prestataire) : interface attendue par
+`test_spec_0008_embarque.py`, `test_spec_0009_embarque.py` et `tests/js/vue_collaborateur.test.js`,
+`navigation_collaborateur.test.js`, `vue_prestataire.test.js`, `navigation_prestataire.test.js` (partie JS :
+tests/js/README.md, sections « Vue Collaborateur », « Vue Prestataire » et « Ouverture d'une vue depuis une
+autre vue »).
+    Colonne d'affichage `rang_categorie` (SRV-007), dans la table embarquée **nominative seulement** : entier
+        non encodé (1 `Projets`, 2 `Activités projets terminés`, 3 `Autres activités`).
+    Clé `categories` du bloc **nominatif seulement** (revue de code) : `[{"rang": n, "libelle": "<catégorie>"}]`,
+        les trois catégories de `regles.CATEGORIES` dans l'ordre de leur rang.
+    Bloc public inchangé (liste figée par les tests) : clés version, meta, table, effectifs, indicateurs,
+        budget_obc, postes_obc ; colonnes de la table : les 16 champs de `LignePublique` et les six colonnes
+        d'affichage de SPEC-0006 ; ni `rang_categorie`, ni `est_prestataire`.
 """
 
 from pathlib import Path

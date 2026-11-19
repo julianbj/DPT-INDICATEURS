@@ -1,4 +1,4 @@
-/* Feuille de style du site (SPEC-0003 section 10, ECR-001, ECR-002).
+/* Feuille de style du site (SPEC-0003 section 10, ECR-001 à ECR-005).
    Toute couleur dérive des 16 couleurs de marque, directement ou par color-mix(), sauf trois exceptions
    écrites en valeurs littérales : la palette CDV (--cdv-1 à --cdv-9), les tons neutres d'interface de
    chaque thème (--neutre-…) et les deux couleurs de texte sur fond de marque (--texte-sur-…).
@@ -56,6 +56,23 @@
   --serie-interne: var(--bleu-moyen);
   --serie-at: var(--vert-turquoise);
   --alerte: var(--bordeaux);
+  /* Vues Projet et OBC (SPEC-0006, SPEC-0007) : séries, alertes, écart favorable, surlignage de recherche,
+     reprises de l'ancienne charte ; toutes dérivées des couleurs de marque. */
+  --series-hors-socle: var(--bleu-petrole);
+  --series-prarch: var(--jaune);
+  --status-critical: var(--bordeaux);
+  --status-warning: color-mix(in srgb, var(--orange) 70%, black);
+  --delta-good: var(--vert-turquoise);
+  --surlignage-recherche: var(--jaune);
+  /* Vues Collaborateur et Prestataire (SPEC-0008, SPEC-0009) : séries des trois catégories exclusives, par
+     rang d'affichage (couleurs de l'ancienne charte), et texte d'un lien ou d'un bouton de retour. */
+  --serie-categorie-1: var(--rose-vif);
+  --serie-categorie-2: var(--taupe);
+  --serie-categorie-3: var(--bleu-acier);
+  --lien: var(--bleu-moyen);
+  /* Texte des boutons segmentés non actifs (Regroupements, Périmètre, Tout déplier…) : 9,6:1 sur la surface
+     et 7,7:1 au survol en thème clair. */
+  --texte-bouton: var(--bleu-fonce);
 
   /* Palette des 14 groupes d'activité, dans l'ordre de la table de SPEC-0001 : chaque couleur de marque
      autre que le bleu foncé et le bleu moyen, assombrie de 15 %. */
@@ -87,6 +104,11 @@
     --neutre-bordure: #3A3C42;
     --fond-alterne-1: color-mix(in srgb, var(--bleu-gris) 18%, var(--neutre-surface));
     --fond-alterne-2: color-mix(in srgb, var(--beige-clair) 14%, var(--neutre-surface));
+    --status-warning: color-mix(in srgb, var(--orange) 70%, white);
+    /* Le bleu moyen tombe à 3,1:1 sur la surface sombre ; le bleu acier atteint 6,3:1. */
+    --lien: var(--bleu-acier);
+    /* Le bleu moyen tombait à 3,1:1 (2,0:1 au survol) ; le bleu gris atteint 11,2:1 et 7,1:1. */
+    --texte-bouton: var(--bleu-gris);
   }
 }
 
@@ -249,7 +271,7 @@ body {
   padding: 6px 12px;
   border: 1px solid var(--secondaire);
   background: var(--neutre-surface);
-  color: var(--secondaire);
+  color: var(--texte-bouton);
   font: inherit;
   cursor: pointer;
 }
@@ -509,4 +531,218 @@ body {
   margin-left: 14px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* --- Vue Projet (ECR-004) --- */
+.badge-cdv {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.tuile-cliquable {
+  border: 0;
+  border-top: 4px solid var(--secondaire);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tuile-cliquable:hover {
+  background: color-mix(in srgb, var(--survol) 18%, var(--neutre-surface));
+}
+.tuile-cliquable[aria-expanded="true"] {
+  border-top-color: var(--primaire);
+  box-shadow: inset 0 -3px 0 var(--primaire);
+}
+.tuile-valeur-secondaire {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--neutre-texte-secondaire);
+}
+.panneaux {
+  display: grid;
+  gap: 12px;
+}
+.panneau .tableau-detail {
+  margin-top: 4px;
+}
+.groupe-panneau td {
+  font-weight: 650;
+}
+.ligne-panneau[aria-expanded],
+.niveau-2[aria-expanded] {
+  cursor: pointer;
+}
+.sous-lignes > td {
+  padding: 0 0 6px 28px;
+  background: var(--fond-alterne-2);
+}
+.sous-tableau {
+  width: auto;
+  border-collapse: collapse;
+}
+.sous-tableau th,
+.sous-tableau td {
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--neutre-bordure);
+  white-space: nowrap;
+}
+.sous-tableau .nombre {
+  text-align: right;
+}
+.barre-outils {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+}
+.champ-recherche {
+  min-width: 280px;
+  padding: 6px 8px;
+  border: 1px solid var(--neutre-bordure);
+  border-radius: 4px;
+  background: var(--neutre-surface);
+  color: var(--neutre-texte);
+  font: inherit;
+}
+.compteur-recherche {
+  color: var(--neutre-texte-secondaire);
+  font-size: 0.9rem;
+}
+.surlignage {
+  padding: 0 1px;
+  background: var(--surlignage-recherche);
+  color: var(--texte-sur-clair);
+}
+.statut .badge {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.badge-hors-socle {
+  background: var(--series-hors-socle);
+  color: var(--texte-sur-fonce);
+}
+.badge-prarch {
+  background: var(--series-prarch);
+  color: var(--texte-sur-clair);
+}
+.badge-critique {
+  background: var(--status-critical);
+  color: var(--texte-sur-fonce);
+}
+.badge-avertissement {
+  background: var(--status-warning);
+  color: var(--texte-sur-fonce);
+}
+@media (prefers-color-scheme: dark) {
+  /* En thème sombre, --status-warning est éclairci : le texte blanc tomberait à 2,1:1 ; le quasi-noir
+     atteint 8,2:1 (règle de contraste de SPEC-0003). */
+  .badge-avertissement {
+    color: var(--texte-sur-clair);
+  }
+}
+.niveau-2.alerte-critique td {
+  background: color-mix(in srgb, var(--status-critical) 16%, var(--neutre-surface));
+}
+.niveau-2.alerte-critique td:first-child {
+  box-shadow: inset 4px 0 0 var(--status-critical);
+}
+.niveau-2.alerte-avertissement td {
+  background: color-mix(in srgb, var(--status-warning) 16%, var(--neutre-surface));
+}
+.niveau-2.alerte-avertissement td:first-child {
+  box-shadow: inset 4px 0 0 var(--status-warning);
+}
+.message-alerte {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-left: 4px solid var(--alerte);
+  background: color-mix(in srgb, var(--alerte) 14%, var(--neutre-surface));
+  color: var(--alerte);
+  font-weight: 650;
+}
+
+/* --- Vue OBC (ECR-005) --- */
+/* 14 colonnes : en-têtes sur plusieurs lignes et marges réduites pour tenir sans défilement aux largeurs
+   de bureau courantes ; .tableau-defilant reste le secours sur écran étroit. */
+.tableau-obc th,
+.tableau-obc td {
+  padding: 4px 6px;
+}
+.tableau-obc thead th {
+  white-space: normal;
+  vertical-align: bottom;
+  font-size: 0.85rem;
+  min-width: 4.5em;
+}
+.tableau-obc tbody th {
+  white-space: normal;
+  min-width: 10em;
+  font-weight: 600;
+}
+.section-hors-socle td {
+  padding-top: 14px;
+  font-weight: 650;
+}
+.pastille {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+.pastille-hors-socle {
+  background: var(--series-hors-socle);
+}
+
+/* --- Vues Collaborateur et Prestataire (ECR-006, ECR-007) --- */
+/* Contrastes du texte (règle de SPEC-0003) : --lien sur la surface ou le fond, 5,3:1 et 4,9:1 en thème
+   clair (bleu moyen), 6,3:1 et 7,0:1 en thème sombre (bleu acier). */
+.bouton-retour {
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: var(--neutre-surface);
+  color: var(--lien);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bouton-retour:hover {
+  text-decoration: underline;
+}
+.lien-fiche {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lien);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ligne-cliquable {
+  cursor: pointer;
+}
+.ligne-cliquable:hover td {
+  background: color-mix(in srgb, var(--survol) 18%, var(--neutre-surface));
+}
+.groupe-categorie td {
+  font-weight: 650;
+}
+/* Croisement : cellules Projet et CDV / rattachement tronquées, texte complet en infobulle (title). */
+.tableau-croisement .tronque {
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

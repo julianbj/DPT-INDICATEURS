@@ -18,6 +18,20 @@ Les colonnes d'affichage de la Vue Département sont calculées ici, jamais en J
 La colonne d'affichage de la Vue CDV (SPEC-0005 section 8) l'est aussi :
 - `libelle_activite` : l'`activite` privée de son `code_projet` de tête et des espaces et tirets qui le
   suivent ; l'`activite` elle-même quand `code_projet` est vide ou quand le retrait ne laisse rien.
+
+Celles de la Vue Projet (SPEC-0006 section 9) :
+- `est_projet` : la `categorie` vaut `Projets` (le JS ne connaît aucun libellé de catégorie) ;
+- `libelle_projet` : le `libelle_activite` de l'activité de catégorie `Projets` de plus grand Total JH de la
+  `cle_projet` sur la table embarquée, le premier alphabétique à égalité ; vide sans `cle_projet`.
+
+Celle des Vues Collaborateur et Prestataire (SPEC-0008 section 9), dans la **seule table nominative** :
+- `rang_categorie` : rang d'affichage de la catégorie exclusive (1 `Projets`, 2 `Activités projets
+  terminés`, 3 `Autres activités`) ; le JS lit le libellé dans `categorie` et range par ce rang.
+Le bloc nominatif porte aussi la clé `categories` : les trois catégories exclusives dans l'ordre de leur rang
+(`[{rang, libelle}]`), pour que la fiche d'un collaborateur montre toujours trois tuiles (SPEC-0008 section 4).
+
+Le référentiel des postes de la Vue OBC (SPEC-0007 section 8), `postes_obc` : objets du budget (ordre du
+fichier), autres `poste_obc` de la table hors `Hors Socle` (alphabétique, vide en dernier), puis `Hors Socle`.
 """
 
 import json
@@ -29,9 +43,18 @@ from typing import Literal
 
 from indicateurs.modele import Indicateurs, LigneBudget, LigneFaits
 from indicateurs.publique import LignePublique, TablePublique
-from indicateurs.regles import GROUPE_CDV, GROUPES_ACTIVITE, replier
+from indicateurs.regles import (
+    CATEGORIE_PROJETS,
+    CATEGORIES,
+    GROUPE_CDV,
+    GROUPES_ACTIVITE,
+    HORS_SOCLE,
+    replier,
+)
 
 NON_CLASSE = "Non classé"
+LIBELLE_HORS_SOCLE = "Projets hors socle"
+LIBELLE_POSTE_VIDE = "Non renseigné"
 # SPEC-0005 CA-42 : espaces et tirets -, – (U+2013), — (U+2014) retirés après le code projet.
 _SEPARATEUR_TETE = re.compile(r"^[\s\-–—]+")
 COLONNES_AFFICHAGE = (
@@ -39,7 +62,15 @@ COLONNES_AFFICHAGE = (
     "ordre_regroupement",
     "ordre_parent",
     "libelle_activite",
+    "est_projet",
+    "libelle_projet",
 )
+# Colonne d'affichage de la seule table nominative (SPEC-0008 section 9) : la page publique n'en a pas l'usage.
+COLONNES_AFFICHAGE_NOMINATIVES = ("rang_categorie",)
+# Rang d'affichage des catégories exclusives de SPEC-0001 (règle 10), dans l'ordre de l'ancien outil.
+RANGS_CATEGORIE = {
+    categorie: rang for rang, categorie in enumerate(CATEGORIES, start=1)
+}
 
 type Version = Literal["nominatif", "public"]
 type Valeur = str | int | float | bool | None
@@ -177,12 +208,49 @@ def encoder_table(
     }
 
 
+def libelles_projet(
+    lignes: Sequence[LigneFaits] | Sequence[LignePublique],
+) -> dict[str, str]:
+    """`cle_projet` → libellé d'affichage (SPEC-0006 section 9), sur les seules lignes de catégorie `Projets`.
+
+    Une clé sans aucune ligne `Projets` (seulement des `Activités projets terminés`) n'a pas d'entrée : son
+    libellé est vide, et la Vue Projet ne l'affiche jamais (`est_projet` faux sur toutes ses lignes).
+    """
+    # Total JH par activité (et non par libellé d'affichage), avec le libellé de chaque activité.
+    totaux: dict[str, dict[str, tuple[float, str]]] = {}
+    for ligne in lignes:
+        if ligne.categorie != CATEGORIE_PROJETS or not ligne.cle_projet:
+            continue
+        par_activite = totaux.setdefault(ligne.cle_projet, {})
+        total, _ = par_activite.get(ligne.activite, (0.0, ""))
+        par_activite[ligne.activite] = (
+            total + ligne.jh_interne + ligne.jh_at,
+            libelle_activite(ligne.activite, ligne.code_projet),
+        )
+    # Plus grand Total JH ; à égalité, premier libellé dans l'ordre alphabétique replié (comme postes_obc).
+    return {
+        cle: min(
+            par_activite.values(),
+            key=lambda t: (-round(t[0], 6), replier(t[1]), t[1]),
+        )[1]
+        for cle, par_activite in totaux.items()
+    }
+
+
+def rang_categorie(categorie: str) -> int | None:
+    """Rang d'affichage d'une catégorie exclusive (SPEC-0008 section 9) ; `None` hors des trois catégories."""
+    return RANGS_CATEGORIE.get(categorie)
+
+
 def _table_avec_affichage(
     lignes: Sequence[LigneFaits] | Sequence[LignePublique],
     colonnes_source: Sequence[str],
+    *,
+    nominative: bool = False,
 ) -> dict[str, Json]:
     classements = [_Classement(lg.parent, lg.cdv, lg.groupe_activite) for lg in lignes]
     rang_regroupement, rang_parent = ordres_affichage(classements)
+    libelle_par_cle = libelles_projet(lignes)
     valeurs: list[list[Valeur]] = []
     for ligne in lignes:
         cle = regroupement_departement(ligne.parent, ligne.cdv, ligne.groupe_activite)
@@ -193,13 +261,67 @@ def _table_avec_affichage(
                 rang_regroupement[cle],
                 rang_parent[ligne.parent],
                 libelle_activite(ligne.activite, ligne.code_projet),
+                ligne.categorie == CATEGORIE_PROJETS,
+                libelle_par_cle.get(ligne.cle_projet, ""),
             ]
+            + ([rang_categorie(ligne.categorie)] if nominative else [])
         )
-    return encoder_table([*colonnes_source, *COLONNES_AFFICHAGE], valeurs)
+    colonnes = [*colonnes_source, *COLONNES_AFFICHAGE]
+    if nominative:
+        colonnes.extend(COLONNES_AFFICHAGE_NOMINATIVES)
+    return encoder_table(colonnes, valeurs)
 
 
 COLONNES_NOMINATIVES = tuple(f.name for f in fields(LigneFaits))
 COLONNES_PUBLIQUES = tuple(f.name for f in fields(LignePublique))
+
+
+# --- Référentiel des postes OBC (SPEC-0007 section 8) -----------------------------------------------
+
+
+def postes_obc(
+    lignes: Sequence[LigneFaits] | Sequence[LignePublique],
+    budget: Sequence[LigneBudget],
+) -> list[Json]:
+    """Budget (ordre du fichier), autres postes de la table (alphabétique, vide en dernier), `Hors Socle`."""
+    postes: list[Json] = []
+    budgetes: set[str] = set()
+    for ligne_budget in budget:
+        poste = ligne_budget.objet_cout.strip()
+        budgetes.add(poste)
+        postes.append(
+            {
+                "poste_obc": poste,
+                "libelle": poste or LIBELLE_POSTE_VIDE,
+                "budgete": True,
+                "hors_socle": False,
+                "budget_interne": ligne_budget.budget_interne,
+                "budget_at": ligne_budget.budget_at,
+                "budget_total": ligne_budget.budget_total,
+            }
+        )
+    presents = {ligne.poste_obc.strip() for ligne in lignes}
+    autres = sorted(
+        presents - budgetes - {HORS_SOCLE},
+        key=lambda p: (p == "", replier(p), p),
+    )
+    for poste in autres:
+        postes.append(_poste_sans_budget(poste, poste or LIBELLE_POSTE_VIDE, False))
+    if HORS_SOCLE in presents:
+        postes.append(_poste_sans_budget(HORS_SOCLE, LIBELLE_HORS_SOCLE, True))
+    return postes
+
+
+def _poste_sans_budget(poste: str, libelle: str, hors_socle: bool) -> dict[str, Json]:
+    return {
+        "poste_obc": poste,
+        "libelle": libelle,
+        "budgete": False,
+        "hors_socle": hors_socle,
+        "budget_interne": None,
+        "budget_at": None,
+        "budget_total": None,
+    }
 
 
 # --- Bloc de données --------------------------------------------------------------------------------
@@ -266,13 +388,23 @@ def bloc_donnees(
 ) -> dict[str, Json]:
     """Contenu du bloc d'une version : la table nominative (`table`) ou la table publique (`publique`)."""
     contenu: dict[str, Json] = {"version": version, "meta": _meta(meta, version)}
+    lignes: Sequence[LigneFaits] | Sequence[LignePublique]
     if version == "nominatif":
         if table is None:
             raise ValueError("version nominative sans table de faits")
-        contenu["table"] = _table_avec_affichage(table, COLONNES_NOMINATIVES)
+        lignes = table
+        contenu["table"] = _table_avec_affichage(
+            table, COLONNES_NOMINATIVES, nominative=True
+        )
+        # Liste ordonnée des catégories (SPEC-0008 section 4) : bloc nominatif seulement, le public reste inchangé.
+        contenu["categories"] = [
+            {"rang": rang, "libelle": categorie}
+            for categorie, rang in RANGS_CATEGORIE.items()
+        ]
     else:
         if publique is None:
             raise ValueError("version publique sans table publique")
+        lignes = publique.lignes
         contenu["table"] = _table_avec_affichage(publique.lignes, COLONNES_PUBLIQUES)
         contenu["effectifs"] = [
             {"annee_mois": mois, "pole": pole, "effectif": n}
@@ -280,6 +412,7 @@ def bloc_donnees(
         ]
     contenu["indicateurs"] = _indicateurs(indicateurs, version)
     contenu["budget_obc"] = [asdict(b) for b in budget]
+    contenu["postes_obc"] = postes_obc(lignes, budget)
     return contenu
 
 

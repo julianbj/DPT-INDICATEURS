@@ -35,11 +35,14 @@ LIBELLES = {
     "P26-104": "P26-104",
     "Veille techno": "Veille techno",
 }
+# Révision SPEC-0006 et SPEC-0007 : colonnes `est_projet` et `libelle_projet`, clé `postes_obc` (sans effectif).
 COLONNES_AFFICHAGE = {
     "regroupement_departement",
     "ordre_regroupement",
     "ordre_parent",
     "libelle_activite",
+    "est_projet",
+    "libelle_projet",
 }
 CLES_BLOC_PUBLIC = {
     "version",
@@ -48,6 +51,7 @@ CLES_BLOC_PUBLIC = {
     "effectifs",
     "indicateurs",
     "budget_obc",
+    "postes_obc",
 }
 CLES_INDICATEURS = {
     "dernier_mois",

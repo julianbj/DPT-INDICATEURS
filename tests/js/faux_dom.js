@@ -646,6 +646,15 @@ function choisir(select, valeur) {
   select.dispatchEvent(new FauxEvenement('change'));
 }
 
+/**
+ * Saisie dans un champ texte (recherche de la Vue Projet, SPEC-0006) : pose la valeur et déclenche `input`,
+ * comme une frappe de l'utilisateur. Vider le champ : `saisir(champ, '')`.
+ */
+function saisir(champ, valeur) {
+  champ.value = valeur;
+  champ.dispatchEvent(new FauxEvenement('input'));
+}
+
 /** Clic sur un élément : l'événement part de sa première cellule (ou de lui-même) et remonte. */
 function cliquer(element) {
   const cible = element.tagName === 'TR' ? element.querySelector('td, th') || element : element;
@@ -665,4 +674,5 @@ module.exports = {
   serialiser,
   choisir,
   cliquer,
+  saisir,
 };

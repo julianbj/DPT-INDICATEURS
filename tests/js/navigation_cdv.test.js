@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { FauxDocument, construireElement, visibles, texte, serialiser, choisir, cliquer, estVisible } = require('./faux_dom');
 const { creerDoubleChart } = require('./double_chart');
-const { affichage, moteur, creerHorloge, ligne, bloc, jh } = require('./outils');
+const { affichage, moteur, creerHorloge, ligne, bloc, jh, ENTREES_NAVIGATION } = require('./outils');
 
 const NON_VISIBLE = "Cette CDV n'est pas visible avec les filtres actuels.";
 
@@ -256,13 +256,15 @@ function sens(observe, croissant) {
 // --- ECR-001 — Coquille du site (révision SPEC-0005) ------------------------------------------------
 
 // SPEC-0005 CA-31
+// Révisions SPEC-0006 à SPEC-0009 (ECR-001, donnée `vues`) : « Vue Département » puis « Vue CDV » restent les
+// deux premières entrées, suivies des vues livrées depuis.
 test('la navigation contient « Vue Département » puis « Vue CDV » ; à l’ouverture, la Vue Département est affichée', () => {
   for (const version of ['nominatif', 'public']) {
     const table = version === 'public' ? versionPublique(TABLE) : TABLE;
     const { document } = monter({ table, version });
     const entrees = visibles(document, 'nav [data-vue]');
-    assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département', 'Vue CDV'], version);
-    assert.deepEqual(entrees.map((e) => e.getAttribute('data-vue')), ['departement', 'cdv'], version);
+    assert.deepEqual(entrees.map((e) => texte(e)), ENTREES_NAVIGATION[version].map(([libelle]) => libelle), version);
+    assert.deepEqual(entrees.map((e) => e.getAttribute('data-vue')), ENTREES_NAVIGATION[version].map(([, vue]) => vue), version);
     for (const e of entrees) {
       assert.equal(e.hasAttribute('disabled'), false);
       assert.notEqual(e.getAttribute('aria-disabled'), 'true');

@@ -279,8 +279,15 @@ def test_aucune_vue_non_livree_dans_les_pages(pages: Pages) -> None:
         assert "à venir" not in statique.casefold()
         for nav in re.findall(r"<nav\b.*?</nav>", statique, re.DOTALL | re.IGNORECASE):
             assert "disabled" not in nav.casefold()
+    # Révision SPEC-0008 section 1 et SPEC-0009 section 1 (ECR-001, Navigation) : le code d'affichage, commun aux
+    # deux pages (ADR-0003), est présent dans la page publique mais jamais exécuté ; la règle porte sur le HTML hors
+    # scripts et sur le bloc de données. L'absence d'entrée de navigation et d'élément construit est vérifiée sous
+    # `node --test` (SPEC-0008 CA-2, SPEC-0009 CA-2).
+    statique_public = html.unescape(hors_scripts(pages.html_public))
+    donnees_publiques = texte_bloc(pages.html_public)
     for vue in ("Vue Collaborateur", "Vue Prestataire"):
-        assert vue not in pages.html_public, vue
+        assert vue not in statique_public, vue
+        assert vue not in donnees_publiques, vue
 
 
 # SPEC-0003 CA-38

@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { FauxDocument, construireElement, visibles, texte, serialiser, choisir, cliquer, estVisible } = require('./faux_dom');
 const { creerDoubleChart } = require('./double_chart');
-const { affichage, moteur, creerHorloge, ligne, bloc, jh } = require('./outils');
+const { affichage, moteur, creerHorloge, ligne, bloc, jh, ENTREES_NAVIGATION } = require('./outils');
 
 const ILLISIBLES = 'Les données de cette page sont illisibles. Demandez un nouveau fichier à l’équipe qui le produit.';
 const NON_VISIBLE = "Cette ligne n'est pas visible avec les filtres actuels.";
@@ -125,11 +125,12 @@ function cliquerBarre(graphiques, parent) {
 // --- ECR-001 — Coquille du site ---------------------------------------------------------------------
 
 // ECR-001 RN-1
-// Révision SPEC-0005 : la navigation compte deux entrées (donnée `vues`) ; la vue initiale reste la Vue Département.
+// Révisions SPEC-0005 à SPEC-0009 : la navigation compte les entrées de la donnée `vues` (six en version
+// nominative) ; la vue initiale reste la Vue Département.
 test('ouverture avec des données décodées : Vue Département, filtres à leur valeur initiale', () => {
   const { document } = monter();
   const entrees = visibles(document, 'nav [data-vue]');
-  assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département', 'Vue CDV']);
+  assert.deepEqual(entrees.map((e) => texte(e)), ENTREES_NAVIGATION.nominatif.map(([libelle]) => libelle));
   assert.equal(entrees[0].getAttribute('aria-current'), 'page');
   assert.notEqual(entrees[1].getAttribute('aria-current'), 'page');
   vue(document);
@@ -167,19 +168,20 @@ test('bloc de données absent ou illisible : message « données illisibles » �
 });
 
 // SPEC-0003 CA-37
-// Révision SPEC-0005 : la Vue CDV est livrée ; ECR-001, donnée `vues` : « Vue Département » puis « Vue CDV ».
+// Révisions SPEC-0005 à SPEC-0009 : ECR-001, donnée `vues` : Département, CDV, Projet, OBC, puis Collaborateur et
+// Prestataire dans la seule version nominative.
 test('la navigation ne contient que les vues livrées, sans entrée désactivée', () => {
   for (const version of ['nominatif', 'public']) {
     const table = version === 'public' ? versionPublique(TABLE) : TABLE;
     const { document } = monter({ table, version });
     const entrees = document.querySelectorAll('nav [data-vue]');
-    assert.deepEqual(entrees.map((e) => texte(e)), ['Vue Département', 'Vue CDV'], version);
+    assert.deepEqual(entrees.map((e) => texte(e)), ENTREES_NAVIGATION[version].map(([libelle]) => libelle), version);
     for (const e of entrees) {
       assert.equal(e.hasAttribute('disabled'), false);
       assert.notEqual(e.getAttribute('aria-disabled'), 'true');
     }
     const nav = document.querySelector('nav');
-    assert.doesNotMatch(norm(nav.textContent), /à venir|Collaborateur|Prestataire|Projet|OBC/i);
+    assert.doesNotMatch(norm(nav.textContent), /à venir/i);
   }
 });
 
@@ -348,14 +350,26 @@ test('cliquer une entrée de légende masque puis réaffiche la série ou la par
   }
 });
 
-// ECR-002 RN-9
-test('cliquer une ligne du classement est sans effet', () => {
-  const { document } = monter();
-  const rangs = visibles(document, '[data-section="classement"] tr[data-collaborateur]');
-  assert.equal(rangs.length, 3);
-  const avant = serialiser(document.body);
-  for (const tr of rangs) cliquer(tr);
-  assert.equal(serialiser(document.body), avant);
+// ECR-002 RN-10 (remplace ECR-002 RN-9, retirée par SPEC-0008 : le clic sur une ligne du classement était sans effet)
+test('cliquer une ligne du classement ouvre la fiche du collaborateur avec la période choisie ; la Vue Département garde son état', () => {
+  for (const id of ['qaa_0001', 'qbb_0002', 'qcc_0003']) {
+    const { document } = monter();
+    choisir(liste(document, 'periode'), '2026-09');
+    cliquer(rangee(document, '1', 'PIN'));
+    const avant = serialiser(vue(document));
+    const ligneClassement = visibles(document, `[data-section="classement"] tr[data-collaborateur="${id}"]`)[0];
+    assert.ok(ligneClassement, `ligne du classement ${id}`);
+    cliquer(ligneClassement);
+    const entreeCollab = visibles(document, 'nav [data-vue="collaborateur"]')[0];
+    assert.equal(entreeCollab.getAttribute('aria-current'), 'page', `${id} : Vue Collaborateur active`);
+    assert.equal(visibles(document, '[data-vue-contenu="departement"]').length, 0, `${id} : Vue Département masquée`);
+    const collab = visibles(document, '[data-vue-contenu="collaborateur"]')[0];
+    assert.ok(collab, `${id} : Vue Collaborateur affichée`);
+    assert.equal(visibles(collab, 'select[data-filtre="collaborateur"]')[0].value, id);
+    assert.equal(visibles(collab, 'select[data-filtre="periode"]')[0].value, '2026-09');
+    cliquer(visibles(document, 'nav [data-vue="departement"]')[0]);
+    assert.equal(serialiser(vue(document)), avant, `${id} : filtres et dépliages de la Vue Département conservés`);
+  }
 });
 
 // SPEC-0004 CA-22

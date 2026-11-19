@@ -150,8 +150,13 @@
 
   // --- Décodage (SRV-012) ------------------------------------------------------------------------
 
-  const COLONNES_REQUISES = ['annee_mois', 'pole', 'parent', 'cdv', 'groupe_activite', 'categorie', 'activite', 'libelle_activite', 'objet_cout', 'code_projet', 'socle', 'cle_projet', 'jh_interne', 'jh_at', 'regroupement_departement', 'ordre_regroupement', 'ordre_parent'];
-  const COLONNES_NOMINATIVES = ['id_collaborateur', 'nom'];
+  const COLONNES_REQUISES = [
+    'annee_mois', 'pole', 'parent', 'cdv', 'groupe_activite', 'categorie', 'activite', 'libelle_activite', 'objet_cout', 'classification',
+    'poste_obc', 'code_projet', 'socle', 'cle_projet', 'etude', 'jh_interne', 'jh_at', 'regroupement_departement', 'ordre_regroupement',
+    'ordre_parent', 'est_projet', 'libelle_projet',
+  ];
+  // `rang_categorie` et `est_prestataire` : colonnes Python dont dépendent les Vues Collaborateur et Prestataire.
+  const COLONNES_NOMINATIVES = ['id_collaborateur', 'nom', 'est_prestataire', 'rang_categorie'];
 
   function illisible(raison) {
     return new Error(`bloc de données illisible : ${raison}`);
@@ -193,7 +198,17 @@
     });
   }
 
-  /** Bloc de données (texte JSON) → { version, meta, table, effectifs, indicateurs, budget_obc }. */
+  /** Catégories du bloc nominatif (SPEC-0008 section 4) : `[{ rang, libelle }]` ; absentes : `[]`. */
+  function decoderCategories(categories) {
+    if (categories === undefined) return [];
+    if (!Array.isArray(categories)) throw illisible('catégories');
+    for (const c of categories) {
+      if (!estObjet(c) || !Number.isInteger(c.rang) || typeof c.libelle !== 'string') throw illisible('catégorie');
+    }
+    return categories.map((c) => ({ rang: c.rang, libelle: c.libelle }));
+  }
+
+  /** Bloc de données (texte JSON) → { version, meta, table, effectifs, indicateurs, budget_obc, postes_obc, categories }. */
   function decoder(texte) {
     if (typeof texte !== 'string') throw illisible('absent');
     const brut = JSON.parse(texte);
@@ -217,6 +232,8 @@
       effectifs,
       indicateurs: estObjet(brut.indicateurs) ? brut.indicateurs : {},
       budget_obc: Array.isArray(brut.budget_obc) ? brut.budget_obc : [],
+      postes_obc: Array.isArray(brut.postes_obc) ? brut.postes_obc : [],
+      categories: brut.version === 'nominatif' ? decoderCategories(brut.categories) : [],
     };
   }
 
@@ -315,12 +332,13 @@
   /**
    * Filtres Période et Pôle OGUR, communs aux vues (SPEC-0004 section 1, SPEC-0005 section 1) : mois de la
    * table, options des deux listes, filtres de base de la sélection et mention de cumul partiel (version
-   * publique, pôle choisi en cumul).
+   * publique, pôle choisi en cumul). `garderMois` restreint les mois proposés (Vue OBC : année de référence).
    */
-  function filtresCommuns(agreger, publique, etat) {
+  function filtresCommuns(agreger, publique, etat, garderMois) {
     const periode = etat.periode === undefined ? null : etat.periode;
     const pole = etat.pole === undefined ? null : etat.pole;
-    const mois = distinctsNonVides(agreger({ regrouper: ['annee_mois'] }).groupes).sort();
+    const retenu = typeof garderMois === 'function' ? garderMois : () => true;
+    const mois = distinctsNonVides(agreger({ regrouper: ['annee_mois'] }).groupes).filter(retenu).sort();
     const polesPresents = distinctsNonVides(agreger({ regrouper: ['pole'] }).groupes);
     const poles = polesPresents.filter((p) => !publique || p !== AUTRES_POLES).sort(comparerPoles);
     if (publique && polesPresents.includes(AUTRES_POLES)) poles.push(AUTRES_POLES);
@@ -332,7 +350,7 @@
 
     let mention = null;
     if (publique && periode === null && pole !== null) {
-      const publies = distinctsNonVides(agreger({ filtres: { pole }, regrouper: ['annee_mois'] }).groupes).sort();
+      const publies = distinctsNonVides(agreger({ filtres: { pole }, regrouper: ['annee_mois'] }).groupes).filter(retenu).sort();
       if (publies.length < mois.length) {
         const rangs = publies.map((m) => mois.indexOf(m));
         const suivis = rangs.length > 0 && rangs[rangs.length - 1] - rangs[0] + 1 === rangs.length;
@@ -355,6 +373,34 @@
         pole: [{ valeur: null, libelle: 'Tous les pôles OGUR' }, ...poles.map((p) => ({ valeur: p, libelle: p }))],
       },
     };
+  }
+
+  /**
+   * Camembert par groupe d'activité (SPEC-0004 section 3) des lignes qui passent `filtres` : groupes dans
+   * l'ordre de la table de SPEC-0001, puis les autres, « Non classé » en dernier ; parts non nulles. Partagé
+   * avec la Vue Prestataire (SPEC-0009 section 5).
+   */
+  function repartitionGroupes(agreger, filtres) {
+    const parGroupe = agreger({ filtres, regrouper: ['groupe_activite'] });
+    const totalGroupes = total(parGroupe.total);
+    const totaux = new Map(parGroupe.groupes.map((g) => [g.cle[0] || '', total(g)]));
+    const ordreGroupes = [
+      ...GROUPES,
+      ...[...totaux.keys()].filter((g) => g !== '' && !GROUPES.includes(g)).sort(comparerTexte),
+      '',
+    ];
+    const parts = ordreGroupes
+      .filter((g) => totaux.has(g) && !estNul(totaux.get(g)))
+      .map((g) => {
+        const valeur = totaux.get(g);
+        return {
+          groupe: g === '' ? NON_CLASSE : g,
+          total: valeur,
+          etiquette: totalGroupes > 0 && valeur / totalGroupes >= SEUIL_ETIQUETTE - 1e-12,
+          couleur: g === '' ? NEUTRE : couleurGroupe(g),
+        };
+      });
+    return { parts, total: totalGroupes };
   }
 
   function modeleDepartement(donnees, etat, moteur) {
@@ -397,25 +443,7 @@
     };
 
     // Répartition par groupe d'activité
-    const parGroupe = agreger({ filtres: base, regrouper: ['groupe_activite'] });
-    const totalGroupes = total(parGroupe.total);
-    const totaux = new Map(parGroupe.groupes.map((g) => [g.cle[0] || '', total(g)]));
-    const ordreGroupes = [
-      ...GROUPES,
-      ...[...totaux.keys()].filter((g) => g !== '' && !GROUPES.includes(g)).sort(comparerTexte),
-      '',
-    ];
-    const parts = ordreGroupes
-      .filter((g) => totaux.has(g) && !estNul(totaux.get(g)))
-      .map((g) => {
-        const valeur = totaux.get(g);
-        return {
-          groupe: g === '' ? NON_CLASSE : g,
-          total: valeur,
-          etiquette: totalGroupes > 0 && valeur / totalGroupes >= SEUIL_ETIQUETTE - 1e-12,
-          couleur: g === '' ? NEUTRE : couleurGroupe(g),
-        };
-      });
+    const groupes = repartitionGroupes(agreger, base);
 
     // Répartition par regroupement (Parent)
     const barresParents = agreger({ filtres: filtresTableau, regrouper: ['parent'] })
@@ -511,7 +539,7 @@
       indication,
       mention_cumul_partiel: mention,
       tuiles,
-      groupes: { parts, total: totalGroupes },
+      groupes,
       parents: { barres: barresParents },
       evolution,
       tableau,
@@ -894,6 +922,1134 @@
   /** Clic sur la barre de rang `rang` du graphique JH par CDV (SPEC-0005 CA-38, ECR-003 RN-9). */
   function cibleBarreCdv(modele, rang) {
     return cibleBloc(modele, (modele.parents.barres[rang] || {}).parent);
+  }
+
+  // --- Briques communes aux Vues Projet et OBC ---------------------------------------------------
+
+  const COULEUR_CRITIQUE = 'var(--status-critical)';
+  const COULEUR_AVERTISSEMENT = 'var(--status-warning)';
+  const COULEUR_FAVORABLE = 'var(--delta-good)';
+  const FOND_NEUTRE = 'var(--neutre-non-classe)';
+  const PLUSIEURS = 'plusieurs';
+  const MESSAGE_AUCUN_COLLABORATEUR = 'Aucun collaborateur avec saisie sur cette sélection.';
+
+  /** Couleur éclaircie `color-mix(in srgb, <couleur> 45%, white)`, calculée pour le canvas. */
+  function eclaircir(hex) {
+    return versHex(versRvb(hex).map((c) => c * 0.45 + 255 * 0.55));
+  }
+
+  /** Libellé d'option d'un `parent` : « CDV <n> » pour un Parent de CDV, le `parent` sinon. */
+  function libelleParent(parent, repere) {
+    return repere && repere.cdv !== null && repere.cdv !== undefined ? `CDV ${repere.cdv}` : parent;
+  }
+
+  /** Couleur d'un `parent` : celle de sa CDV, sinon celle de son groupe (règle des en-têtes de bloc de la Vue CDV). */
+  function couleurParent(repere) {
+    if (!repere) return { fond: FOND_NEUTRE, hex: NEUTRE };
+    if (repere.cdv !== null && repere.cdv !== undefined) return { fond: couleurCdv(repere.cdv), hex: hexCdv(repere.cdv) };
+    return { fond: fondGroupe(repere.groupe), hex: couleurGroupe(repere.groupe) };
+  }
+
+  /** Valeur unique non vide de la colonne de rang 1 d'une clé, « plusieurs » s'il y en a plusieurs, vide sinon. */
+  function valeursParCle(groupes) {
+    const valeurs = new Map();
+    for (const g of groupes) {
+      if (!valeurs.has(g.cle[0])) valeurs.set(g.cle[0], new Set());
+      const v = g.cle[1];
+      if (v !== '' && v !== null && v !== undefined) valeurs.get(g.cle[0]).add(v);
+    }
+    return valeurs;
+  }
+
+  function uniqueOuPlusieurs(ensemble) {
+    if (!ensemble || ensemble.size === 0) return '';
+    return ensemble.size > 1 ? PLUSIEURS : [...ensemble][0];
+  }
+
+  function ouTiret(texte) {
+    return texte === '' || texte === null || texte === undefined ? TIRET_CADRATIN : String(texte);
+  }
+
+  /** Écart signé : « + » devant une valeur affichée positive ou nulle ; couleur critique si elle est strictement positive. */
+  function ecartAffiche(valeur) {
+    const texte = formaterJH(valeur);
+    if (/^[-−]/.test(texte)) return { texte, couleur: COULEUR_FAVORABLE };
+    return { texte: `+${texte}`, couleur: texte === formaterJH(0) ? COULEUR_FAVORABLE : COULEUR_CRITIQUE };
+  }
+
+  // --- Modèle de la Vue Projet (fonctions pures, SPEC-0006) --------------------------------------
+  // Une ligne de projet est une ligne de `est_projet` vrai, un projet une `cle_projet`, son libellé
+  // `libelle_projet` : colonnes calculées en Python. Alertes, première et dernière saisie, dernier mois et liste
+  // planif sont lus dans les indicateurs (SPEC-0002), jamais recalculés. Les valeurs `Hors Socle` et `PRARCH`
+  // de `classification` ne sont connues que comme constantes d'affichage (séries et couleurs). Seul seuil
+  // appliqué ici : celui du mois actif (SPEC-0006 section 9), qui dépend de la CDV et du pôle choisis.
+
+  const SERIES_CLASSIFICATION = [
+    { libelle: 'Hors Socle', cle: 'hors_socle', couleur: MARQUE['bleu-petrole'] },
+    { libelle: 'PRARCH', cle: 'prarch', couleur: MARQUE.jaune },
+  ];
+  const ALERTES_PROJET = {
+    'sans saisie': { badge: 'Sans saisie', couleur: COULEUR_CRITIQUE },
+    inactif: { badge: 'Inactif > 3 mois', couleur: COULEUR_AVERTISSEMENT },
+  };
+  const PANNEAUX_PROJET = ['nouveautes', 'etudes', 'inactifs', 'planif'];
+  const MESSAGE_AUCUNE_LIGNE = 'Aucune ligne.';
+  const MESSAGE_AUCUN_TROUVE = 'Aucun projet trouvé.';
+  const COLONNES_TEXTE_PROJET = ['code', 'projet', 'objet_cout'];
+
+  function etatInitialProjet() {
+    return { cdv: null, periode: null, pole: null, panneaux: [], panneaux_deplies: [], deplies: [], tri: {}, recherche: '' };
+  }
+
+  /** Mois actif : Total JH strictement positif après arrondi à 4 décimales (seuil de SPEC-0002, section 2). */
+  function estActif(valeur) {
+    return Math.round(valeur * 1e4) / 1e4 > 0;
+  }
+
+  /**
+   * Texte normalisé pour la recherche (minuscules, accents retirés, espaces de bord retirées, suites d'espaces
+   * réduites) et, pour chaque unité du texte normalisé, sa plage dans le texte d'origine (surlignage).
+   */
+  function normaliser(texte) {
+    const source = String(texte === null || texte === undefined ? '' : texte);
+    let norme = '';
+    const origines = [];
+    let apresEspace = true;
+    for (let i = 0; i < source.length; ) {
+      const caractere = String.fromCodePoint(source.codePointAt(i));
+      const plage = [i, i + caractere.length];
+      if (/\s/u.test(caractere)) {
+        if (!apresEspace) {
+          norme += ' ';
+          origines.push(plage);
+          apresEspace = true;
+        }
+      } else {
+        const plie = caractere.normalize('NFD').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+        for (let k = 0; k < plie.length; k += 1) origines.push(plage);
+        norme += plie;
+        if (plie.length) apresEspace = false;
+      }
+      i += caractere.length;
+    }
+    if (norme.endsWith(' ')) {
+      norme = norme.slice(0, -1);
+      origines.pop();
+    }
+    return { norme, origines };
+  }
+
+  /** Segments d'un texte, la partie trouvée marquée `surligne` (toutes les occurrences, sans chevauchement). */
+  function segmenter(texte, terme) {
+    const source = String(texte === null || texte === undefined ? '' : texte);
+    if (!source) return [];
+    if (!terme) return [{ texte: source, surligne: false }];
+    const { norme, origines } = normaliser(source);
+    const plages = [];
+    for (let rang = norme.indexOf(terme); rang >= 0; rang = norme.indexOf(terme, rang + terme.length)) {
+      plages.push([origines[rang][0], origines[rang + terme.length - 1][1]]);
+    }
+    const segments = [];
+    let position = 0;
+    for (const [debut, fin] of plages) {
+      if (debut > position) segments.push({ texte: source.slice(position, debut), surligne: false });
+      segments.push({ texte: source.slice(debut, fin), surligne: true });
+      position = fin;
+    }
+    if (position < source.length) segments.push({ texte: source.slice(position), surligne: false });
+    return segments;
+  }
+
+  function cheminDans(liste, chemin) {
+    return (liste || []).some((d) => Array.isArray(d) && d.length === chemin.length && d.every((x, i) => x === chemin[i]));
+  }
+
+  /** Tri des projets d'un bloc : `{}` = Total JH décroissant ; Dernière saisie chronologique, vides en dernier. */
+  function trierProjets(projets, tri) {
+    const colonne = tri && tri.colonne ? tri.colonne : 'total';
+    const signe = tri && tri.colonne && tri.sens === 'asc' ? 1 : -1;
+    const comparer = (a, b) => {
+      if (colonne === 'derniere_saisie') {
+        const vides = (a.tri_derniere === '' ? 1 : 0) - (b.tri_derniere === '' ? 1 : 0);
+        return vides || (a.tri_derniere < b.tri_derniere ? -1 : a.tri_derniere > b.tri_derniere ? 1 : 0);
+      }
+      if (colonne === 'effectif') return a.tri_effectif - b.tri_effectif;
+      if (COLONNES_TEXTE_PROJET.includes(colonne)) return comparerTexte(a[colonne], b[colonne]);
+      return a[colonne] - b[colonne];
+    };
+    return [...projets].sort((a, b) => signe * comparer(a, b) || comparerTexte(a.cle, b.cle));
+  }
+
+  /** Collaborateurs d'un projet ou d'une étude (SPEC-0006 section 4) : total non nul, Total JH décroissant. */
+  function collaborateursPanneau(agreger, filtres, moisColonnes, totalAttendu, noms, avecMois) {
+    const resultat = modeleCollaborateurs(agreger, filtres, moisColonnes, totalAttendu, {}, noms);
+    const lignes = resultat.lignes.map((c) => {
+      const ligne = { id_collaborateur: c.id_collaborateur, nom: c.nom, pole: c.pole, total: c.total };
+      if (avecMois) ligne.mois = c.mois;
+      else {
+        const saisis = moisColonnes.filter((m) => c.mois[m] !== TIRET_DEMI);
+        ligne.derniere_saisie = saisis.length ? libelleMois(saisis[saisis.length - 1]) : TIRET_CADRATIN;
+      }
+      return ligne;
+    });
+    return { lignes, alerte: resultat.alerte };
+  }
+
+  function modeleProjet(donnees, etat, moteur) {
+    const table = donnees.table;
+    const publique = donnees.version === 'public';
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const { parents, noms } = reperes(table);
+    const { periode, pole, mois, base, mention, options } = filtresCommuns(agreger, publique, etat);
+    const cdv = etat.cdv === undefined ? null : etat.cdv;
+    const indicateurs = donnees.indicateurs || {};
+    const lignesProjet = new Map((indicateurs.lignes_projet || []).map((lp) => [lp.cle_projet, lp]));
+    const indicateur = (cle) => lignesProjet.get(cle) || { premiere_saisie: '', derniere_saisie: '', alerte: '' };
+    const libelle = (parent) => libelleParent(parent, parents.get(parent));
+    const panneauxOuverts = Array.isArray(etat.panneaux) ? etat.panneaux : [];
+    const panneauDeplie = (panneau, cle) => !publique && cheminDans(etat.panneaux_deplies, [panneau, cle]);
+    const terme = normaliser(etat.recherche || '').norme;
+
+    // Sélections : `projetsCdvPole` (CDV et pôle, tous mois) ; `projetsSelection` y ajoute la période.
+    const filtreCdv = cdv === null ? {} : { parent: cdv };
+    const filtrePole = pole === null ? {} : { pole };
+    const projetsCdvPole = { est_projet: true, ...filtreCdv, ...filtrePole };
+    const projetsSelection = { ...projetsCdvPole, ...(periode === null ? {} : { annee_mois: periode }) };
+    const moisAffiches = periode === null ? mois : [periode];
+
+    // Code et libellé d'un projet, identiques quels que soient les filtres (colonnes Python).
+    const descriptions = new Map();
+    for (const g of agreger({ filtres: { est_projet: true }, regrouper: ['cle_projet', 'code_projet', 'libelle_projet'] }).groupes) {
+      if (!descriptions.has(g.cle[0])) descriptions.set(g.cle[0], { code: g.cle[1] || '', libelle: g.cle[2] || '' });
+    }
+    const decrire = (cle) => descriptions.get(cle) || { code: '', libelle: '' };
+
+    // Filtre CDV et badge
+    const parentsProjet = distinctsNonVides(agreger({ filtres: { est_projet: true }, regrouper: ['parent'] }).groupes).sort(parOrdre(parents));
+    const filtres = { cdv: [{ valeur: null, libelle: 'Toutes les CDV' }, ...parentsProjet.map((p) => ({ valeur: p, libelle: libelle(p) }))], ...options };
+    const couleurBadge = couleurParent(parents.get(cdv));
+    const badge = cdv === null ? null : { libelle: libelle(cdv), couleur: couleurBadge.fond, texte: texteSur(couleurBadge.hex) };
+
+    const indication = periode === null
+      ? `Chiffres cumulés sur les ${mois.length} mois disponibles.`
+      : 'Chiffres du mois sélectionné uniquement (les graphiques par mois restent sur toute la période).';
+
+    // Tuiles
+    const selection = agreger({ filtres: projetsSelection, distincts: ['cle_projet'] }).total;
+    const clesCdvPole = distinctsNonVides(agreger({ filtres: projetsCdvPole, regrouper: ['cle_projet'] }).groupes).sort(comparerTexte);
+    const moisReference = periode !== null ? periode : indicateurs.dernier_mois || '';
+    const nouveautes = moisReference ? clesCdvPole.filter((c) => indicateur(c).premiere_saisie === moisReference) : [];
+    const inactifs = clesCdvPole.filter((c) => indicateur(c).alerte === 'inactif');
+    const valeursEtude = distinctsNonVides(agreger({ regrouper: ['etude'] }).groupes);
+    const filtresEtudes = { ...filtreCdv, ...base, etude: valeursEtude };
+    const etudes = agreger({ filtres: filtresEtudes, regrouper: ['etude'] });
+    const groupesEtudes = etudes.groupes.filter((g) => g.cle[0] !== '' && g.cle[0] !== null && g.cle[0] !== undefined);
+    const totalEtudes = total(etudes.total);
+    const planif = indicateurs.planif_sans_saisie || { nombre: 0, lignes: [] };
+    const nombrePlanif = Number(planif.nombre) || 0;
+    const libelleNouveautes = moisReference ? `Nouveautés — ${libelleMois(moisReference)}` : 'Nouveautés';
+    const tuiles = {
+      projets: formaterEntier(selection.distincts.cle_projet),
+      total_jh: formaterJH(total(selection)),
+      jh_interne: formaterJH(selection.jh_interne),
+      jh_at: formaterJH(selection.jh_at),
+      nouveautes: formaterEntier(nouveautes.length),
+      etudes: formaterEntier(groupesEtudes.length),
+      etudes_jh: `${formaterJH(totalEtudes)} JH`,
+      inactifs: formaterEntier(inactifs.length),
+      planif: formaterEntier(nombrePlanif),
+    };
+    const couleurs = { inactifs: inactifs.length ? COULEUR_CRITIQUE : null, planif: nombrePlanif ? COULEUR_CRITIQUE : null };
+
+    // Panneaux (calculés seulement quand ils sont ouverts)
+    function rattachementsEtObjets(filtresLignes, colonne) {
+      return {
+        parents: valeursParCle(agreger({ filtres: filtresLignes, regrouper: [colonne, 'parent'] }).groupes),
+        objets: valeursParCle(agreger({ filtres: filtresLignes, regrouper: [colonne, 'objet_cout'] }).groupes),
+      };
+    }
+    const rattachement = (ensemble) => {
+      const valeur = uniqueOuPlusieurs(ensemble);
+      return valeur === '' || valeur === PLUSIEURS ? valeur : libelle(valeur);
+    };
+    const panneaux = { nouveautes: null, etudes: null, inactifs: null, planif: null };
+    const ouvert = (nom) => panneauxOuverts.includes(nom);
+
+    if (ouvert('nouveautes') || ouvert('inactifs')) {
+      const { parents: parentsDe, objets } = rattachementsEtObjets(projetsCdvPole, 'cle_projet');
+      const ligneProjetPanneau = (nom, cle, extra) => {
+        const deplie = panneauDeplie(nom, cle);
+        const ligne = {
+          cle,
+          code: ouTiret(decrire(cle).code),
+          projet: ouTiret(decrire(cle).libelle),
+          rattachement: ouTiret(rattachement(parentsDe.get(cle))),
+          objet_cout: ouTiret(uniqueOuPlusieurs(objets.get(cle))),
+          ...extra,
+          depliable: !publique,
+          deplie,
+          collaborateurs: null,
+        };
+        if (deplie) {
+          const filtresProjet = { ...projetsCdvPole, cle_projet: cle };
+          const attendu = total(agreger({ filtres: filtresProjet }).total);
+          ligne.collaborateurs = collaborateursPanneau(agreger, filtresProjet, mois, attendu, noms, false).lignes;
+        }
+        return ligne;
+      };
+      if (ouvert('nouveautes')) {
+        const jhMois = new Map(
+          moisReference ? agreger({ filtres: { ...projetsCdvPole, annee_mois: moisReference }, regrouper: ['cle_projet'] }).groupes.map((g) => [g.cle[0], total(g)]) : [],
+        );
+        const parGroupe = new Map();
+        for (const cle of nouveautes) {
+          const ensemble = parentsDe.get(cle);
+          const groupe = uniqueOuPlusieurs(ensemble);
+          if (!parGroupe.has(groupe)) parGroupe.set(groupe, []);
+          parGroupe.get(groupe).push(ligneProjetPanneau('nouveautes', cle, { jh: jhMois.get(cle) || 0 }));
+        }
+        const ordre = [...parGroupe.keys()].filter((g) => g !== PLUSIEURS).sort(parOrdre(parents));
+        if (parGroupe.has(PLUSIEURS)) ordre.push(PLUSIEURS);
+        const groupes = ordre.map((g) => {
+          const couleur = g === PLUSIEURS ? { fond: FOND_NEUTRE, hex: NEUTRE } : couleurParent(parents.get(g));
+          return { libelle: g === PLUSIEURS ? PLUSIEURS : libelle(g), fond: couleur.fond, texte: texteSur(couleur.hex), lignes: parGroupe.get(g) };
+        });
+        panneaux.nouveautes = { titre: libelleNouveautes, message: groupes.length ? null : MESSAGE_AUCUNE_LIGNE, groupes };
+      }
+      if (ouvert('inactifs')) {
+        const lignes = inactifs.map((cle) => {
+          const derniere = indicateur(cle).derniere_saisie;
+          return ligneProjetPanneau('inactifs', cle, { derniere_saisie: derniere ? libelleMois(derniere) : TIRET_CADRATIN });
+        });
+        panneaux.inactifs = { titre: 'Inactifs depuis 3 mois+', message: lignes.length ? null : MESSAGE_AUCUNE_LIGNE, lignes };
+      }
+    }
+
+    if (ouvert('etudes')) {
+      const { parents: parentsDe, objets } = rattachementsEtObjets(filtresEtudes, 'etude');
+      const lignes = groupesEtudes
+        .map((g) => ({ cle: g.cle[0], jh: total(g) }))
+        .sort((a, b) => b.jh - a.jh || comparerTexte(a.cle, b.cle))
+        .map(({ cle, jh }) => {
+          const deplie = panneauDeplie('etudes', cle);
+          const ligne = {
+            cle,
+            libelle: cle,
+            rattachement: ouTiret(rattachement(parentsDe.get(cle))),
+            jh,
+            objet_cout: ouTiret(uniqueOuPlusieurs(objets.get(cle))),
+            depliable: !publique,
+            deplie,
+            alerte: null,
+            collaborateurs: null,
+          };
+          if (deplie) {
+            const resultat = collaborateursPanneau(agreger, { ...filtresEtudes, etude: cle }, moisAffiches, jh, noms, true);
+            ligne.collaborateurs = resultat.lignes;
+            ligne.alerte = resultat.alerte;
+          }
+          return ligne;
+        });
+      panneaux.etudes = {
+        titre: 'Études distinctes',
+        message: lignes.length ? null : MESSAGE_AUCUNE_LIGNE,
+        alerte: alerteEcart(groupesEtudes.reduce((s, g) => s + total(g), 0), totalEtudes),
+        mois: moisAffiches,
+        lignes,
+      };
+    }
+
+    if (ouvert('planif')) {
+      const lignes = (planif.lignes || []).map((l, rang) => ({
+        cle: String(rang),
+        code: ouTiret(l.code),
+        libelle: ouTiret(l.libelle),
+        objet_cout: ouTiret(l.objet_cout),
+        rattachement: ouTiret(l.rattachement),
+        depliable: false,
+      }));
+      panneaux.planif = { titre: 'Sans aucune saisie (planif)', message: lignes.length ? null : MESSAGE_AUCUNE_LIGNE, lignes };
+    }
+
+    // Répartitions : partage Hors Socle / PRARCH, ou une barre par projet avec un `parent` choisi.
+    let repartitions;
+    if (cdv === null) {
+      const parClassification = new Map(
+        agreger({ filtres: projetsSelection, regrouper: ['classification'], distincts: ['cle_projet'] }).groupes.map((g) => [g.cle[0], g]),
+      );
+      const repartition = (titre, valeur, texteValeur) => {
+        const series = SERIES_CLASSIFICATION.map((s) => ({ libelle: s.libelle, valeur: parClassification.has(s.libelle) ? valeur(parClassification.get(s.libelle)) : 0, couleur: s.couleur }));
+        const somme = series.reduce((x, s) => x + s.valeur, 0);
+        const textes = series.map((s) => `${s.libelle} : ${texteValeur(s.valeur)} (${formaterPart(s.valeur, somme)})`);
+        const vide = estNul(somme);
+        return { titre, series, legende: vide ? null : textes, infobulles: textes, message: vide ? MESSAGE_VIDE : null };
+      };
+      repartitions = {
+        mode: 'classification',
+        nombre: repartition('Répartition du nombre de projets', (g) => g.distincts.cle_projet, formaterEntier),
+        consomme: repartition('Répartition du consommé', total, (v) => `${formaterJH(v)} JH`),
+      };
+    } else {
+      const parProjet = agreger({ filtres: projetsSelection, regrouper: ['cle_projet'] }).groupes;
+      const moisActifs = new Map();
+      for (const g of agreger({ filtres: projetsSelection, regrouper: ['cle_projet', 'annee_mois'] }).groupes) {
+        if (estActif(total(g))) moisActifs.set(g.cle[0], (moisActifs.get(g.cle[0]) || 0) + 1);
+      }
+      const classifications = new Map();
+      for (const g of agreger({ filtres: projetsSelection, regrouper: ['cle_projet', 'classification'] }).groupes) {
+        if (!classifications.has(g.cle[0])) classifications.set(g.cle[0], new Set());
+        classifications.get(g.cle[0]).add(g.cle[1] || '');
+      }
+      const couleurProjet = (cle) => {
+        const ensemble = classifications.get(cle) || new Set();
+        const serie = ensemble.size === 1 ? SERIES_CLASSIFICATION.find((s) => s.libelle === [...ensemble][0]) : null;
+        return serie ? serie.couleur : NEUTRE;
+      };
+      const intitule = (cle) => `${decrire(cle).code} — ${decrire(cle).libelle}`;
+      const nomCdv = libelle(cdv);
+      repartitions = {
+        mode: 'projet',
+        nombre: {
+          titre: `Projets de ${nomCdv} — nombre de mois actifs`,
+          barres: parProjet
+            .map((g) => ({ cle: g.cle[0], libelle: intitule(g.cle[0]), valeur: moisActifs.get(g.cle[0]) || 0, couleur: couleurProjet(g.cle[0]) }))
+            .sort((a, b) => b.valeur - a.valeur || comparerTexte(a.cle, b.cle)),
+        },
+        consomme: {
+          titre: `Projets de ${nomCdv} — JH consommé`,
+          barres: parProjet
+            .map((g) => ({ cle: g.cle[0], libelle: intitule(g.cle[0]), jh_interne: g.jh_interne, jh_at: g.jh_at }))
+            .sort((a, b) => b.jh_interne + b.jh_at - (a.jh_interne + a.jh_at) || comparerTexte(a.cle, b.cle)),
+        },
+      };
+    }
+
+    // Graphiques par mois : CDV et pôle, jamais la période.
+    const actifsParMois = new Map();
+    for (const g of agreger({ filtres: projetsCdvPole, regrouper: ['annee_mois', 'classification', 'cle_projet'] }).groupes) {
+      const serie = SERIES_CLASSIFICATION.find((s) => s.libelle === g.cle[1]);
+      if (!serie || !estActif(total(g))) continue;
+      const compte = actifsParMois.get(g.cle[0]) || { hors_socle: 0, prarch: 0 };
+      compte[serie.cle] += 1;
+      actifsParMois.set(g.cle[0], compte);
+    }
+    const consommeParMois = new Map(agreger({ filtres: projetsCdvPole, regrouper: ['annee_mois'] }).groupes.map((g) => [g.cle[0], g]));
+    const projetsActifsMois = {
+      barres: mois.map((m) => ({ annee_mois: m, libelle: libelleMois(m), ...(actifsParMois.get(m) || { hors_socle: 0, prarch: 0 }) })),
+      totaux_affiches: mois.length <= BARRES_MAX_TOTAUX,
+    };
+    const consommeMois = {
+      barres: mois.map((m) => {
+        const g = consommeParMois.get(m);
+        return { annee_mois: m, libelle: libelleMois(m), jh_interne: g ? g.jh_interne : 0, jh_at: g ? g.jh_at : 0 };
+      }),
+      totaux_affiches: mois.length <= BARRES_MAX_TOTAUX,
+    };
+
+    // Détails des projets : couples (parent, cle_projet) de la sélection CDV et pôle, tous mois confondus ;
+    // JH et Collaborateurs sur la période. Chaque niveau prend ses totaux dans sa propre requête.
+    const couples = agreger({ filtres: projetsCdvPole, regrouper: ['parent', 'cle_projet'] }).groupes.map((g) => [g.cle[0], g.cle[1]]);
+    const niveauBlocs = agreger({ filtres: projetsSelection, regrouper: ['parent'], distincts: publique ? [] : ['id_collaborateur'] });
+    const totalTableau = total(niveauBlocs.total);
+    const mesuresBlocs = new Map(niveauBlocs.groupes.map((g) => [g.cle[0], g]));
+    const mesuresProjets = new Map(
+      agreger({ filtres: projetsSelection, regrouper: ['parent', 'cle_projet'], distincts: publique ? [] : ['id_collaborateur'] }).groupes.map((g) => [JSON.stringify(g.cle), g]),
+    );
+    const objetsProjets = new Map();
+    const classesProjets = new Map();
+    for (const [colonne, cible] of [['objet_cout', objetsProjets], ['classification', classesProjets]]) {
+      for (const g of agreger({ filtres: projetsCdvPole, regrouper: ['parent', 'cle_projet', colonne] }).groupes) {
+        const cle = JSON.stringify([g.cle[0], g.cle[1]]);
+        if (!cible.has(cle)) cible.set(cle, new Set());
+        if (g.cle[2] !== '' && g.cle[2] !== null && g.cle[2] !== undefined) cible.get(cle).add(g.cle[2]);
+      }
+    }
+    const trouve = (cle) => {
+      if (!terme) return true;
+      const { code, libelle: libelleProjet } = decrire(cle);
+      return normaliser(code).norme.includes(terme) || normaliser(libelleProjet).norme.includes(terme);
+    };
+    const parBloc = new Map();
+    for (const [parent, cle] of couples) {
+      if (!parBloc.has(parent)) parBloc.set(parent, []);
+      parBloc.get(parent).push(cle);
+    }
+    const ordreBlocs = [...parBloc.keys()].sort(parOrdre(parents));
+    let nombreTrouves = 0;
+    const blocs = [];
+    for (const parent of ordreBlocs) {
+      const cles = parBloc.get(parent);
+      const trouves = cles.filter(trouve);
+      nombreTrouves += trouves.length;
+      if (terme && !trouves.length) continue;
+      const mesure = mesuresBlocs.get(parent) || { jh_interne: 0, jh_at: 0, distincts: { id_collaborateur: 0 } };
+      const couleur = couleurParent(parents.get(parent));
+      const deplie = terme ? true : estDeplie(etat, [parent]);
+      const bloc = {
+        cle: parent,
+        libelle: libelle(parent),
+        resume: `${formaterEntier(cles.length)} projet(s)`,
+        effectif: publique ? TIRET_CADRATIN : formaterEntier(mesure.distincts.id_collaborateur || 0),
+        jh_interne: mesure.jh_interne,
+        jh_at: mesure.jh_at,
+        total: total(mesure),
+        fond: couleur.fond,
+        texte: texteSur(couleur.hex),
+        deplie,
+        projets: null,
+      };
+      if (deplie) {
+        const projets = trouves.map((cle) => {
+          const cleCouple = JSON.stringify([parent, cle]);
+          const m = mesuresProjets.get(cleCouple) || { jh_interne: 0, jh_at: 0, distincts: { id_collaborateur: 0 } };
+          const ind = indicateur(cle);
+          const alerte = ALERTES_PROJET[ind.alerte] || null;
+          const { code, libelle: libelleProjet } = decrire(cle);
+          const effectif = publique ? 0 : m.distincts.id_collaborateur || 0;
+          const classes = [...(classesProjets.get(cleCouple) || [])];
+          const projet = {
+            cle,
+            code,
+            projet: libelleProjet,
+            objet_cout: uniqueOuPlusieurs(objetsProjets.get(cleCouple)),
+            effectif: publique ? TIRET_CADRATIN : formaterEntier(effectif),
+            classifications: [
+              ...SERIES_CLASSIFICATION.map((s) => s.libelle).filter((c) => classes.includes(c)),
+              ...classes.filter((c) => !SERIES_CLASSIFICATION.some((s) => s.libelle === c)).sort(comparerTexte),
+            ],
+            badge_alerte: alerte ? alerte.badge : null,
+            couleur_alerte: alerte ? alerte.couleur : null,
+            jh_interne: m.jh_interne,
+            jh_at: m.jh_at,
+            total: total(m),
+            derniere_saisie: ind.derniere_saisie ? libelleMois(ind.derniere_saisie) : TIRET_CADRATIN,
+            segments: { code: segmenter(code, terme), projet: segmenter(libelleProjet, terme) },
+            depliable: !publique,
+            deplie: !publique && estDeplie(etat, [parent, cle]),
+            alerte: null,
+            collaborateurs: null,
+            tri_effectif: effectif,
+            tri_derniere: ind.derniere_saisie || '',
+          };
+          return projet;
+        });
+        bloc.projets = trierProjets(projets, etat.tri).map(({ tri_effectif, tri_derniere, ...projet }) => {
+          if (projet.deplie) {
+            const resultat = modeleCollaborateurs(agreger, { ...projetsSelection, parent, cle_projet: projet.cle }, moisAffiches, projet.total, {}, noms);
+            projet.collaborateurs = resultat.lignes.map(({ part, ...c }) => c);
+            projet.alerte = resultat.alerte;
+          }
+          return projet;
+        });
+      }
+      blocs.push(bloc);
+    }
+
+    let message = null;
+    if (!couples.length) message = MESSAGE_VIDE_PROJETS;
+    else if (terme && !blocs.length) message = MESSAGE_AUCUN_TROUVE;
+
+    return {
+      version: donnees.version,
+      filtres,
+      badge,
+      indication,
+      mention_cumul_partiel: mention,
+      tuiles,
+      libelles: { nouveautes: libelleNouveautes },
+      couleurs,
+      panneaux,
+      repartitions,
+      projets_actifs_mois: projetsActifsMois,
+      consomme_mois: consommeMois,
+      tableau: {
+        mois: moisAffiches,
+        message,
+        alerte: alerteEcart(niveauBlocs.groupes.reduce((s, g) => s + total(g), 0), totalTableau),
+        compteur: terme ? `${formaterEntier(nombreTrouves)} projet(s) trouvé(s)` : null,
+        blocs,
+      },
+      // Éléments existants, quel que soit l'affichage (conservation des dépliages, SPEC-0006 section 7).
+      existants: { blocs: ordreBlocs, projets: couples },
+    };
+  }
+
+  // --- Modèle de la Vue OBC (fonctions pures, SPEC-0007) -----------------------------------------
+  // Le poste d'une ligne (`poste_obc`), le référentiel des postes (`postes_obc` : libellé, budget, `budgete`,
+  // `hors_socle`) et la base de projection sont des données Python. Le JS n'applique que les formules de
+  // prévision et de projection de SPEC-0007 (sections 3 à 6), qui dépendent du pôle choisi.
+
+  const TITRE_OBC = 'État du consommé par OBC';
+  const MESSAGE_DISPONIBLE_CUMUL = 'Disponible uniquement en vue cumulée (sélectionnez « Tous les mois » pour l’afficher).';
+  const MESSAGE_PROJECTION_INDISPONIBLE = 'Projection indisponible : aucun mois de données.';
+  const MENTION_MOIS_NON_PUBLIES = 'Les mois non publiés comptent comme des mois sans saisie dans la prévision, les écarts et la projection.';
+  const SEGMENTS_PROJECTION = [
+    { libelle: 'Interne réel', couleur: SERIE_INTERNE },
+    { libelle: 'Externe (AT) réel', couleur: SERIE_AT },
+    { libelle: 'Interne projeté', couleur: eclaircir(SERIE_INTERNE) },
+    { libelle: 'Externe (AT) projeté', couleur: eclaircir(SERIE_AT) },
+  ];
+  const SERIE_HORS_SOCLE_OBC = MARQUE['bleu-petrole'];
+
+  function etatInitialObc() {
+    return { periode: null, pole: null };
+  }
+
+  function modeleObc(donnees, etat, moteur) {
+    const table = donnees.table;
+    const publique = donnees.version === 'public';
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const baseProjection = (donnees.indicateurs || {}).base_projection_obc || null;
+    const annee = baseProjection ? String(baseProjection.annee_reference) : null;
+    const dansAnnee = (m) => annee !== null && String(m).startsWith(`${annee}-`);
+    const { periode, pole, mois, mention, options } = filtresCommuns(agreger, publique, etat, dansAnnee);
+    const ecoules = baseProjection ? Number(baseProjection.mois_ecoules) : 0;
+    const restants = baseProjection ? Number(baseProjection.mois_restants) : 0;
+    const prorata = periode === null ? ecoules / 12 : 1 / 12;
+    const disponible = Boolean(baseProjection) && periode === null;
+
+    const filtrePole = pole === null ? {} : { pole };
+    const selection = { annee_mois: periode !== null ? periode : mois, ...filtrePole };
+    const filtresProjection = { annee_mois: mois, ...filtrePole };
+    const moisAffiches = periode === null ? mois : [periode];
+
+    const referentiel = Array.isArray(donnees.postes_obc) ? donnees.postes_obc : [];
+    const budgetes = referentiel.filter((p) => p.budgete);
+    const horsSocle = referentiel.find((p) => p.hors_socle) || null;
+    const connus = new Set(referentiel.map((p) => p.poste_obc));
+
+    // Mesures par poste : sélection (période et pôle) et projection (pôle, tous les mois de l'année).
+    const parPoste = agreger({ filtres: selection, regrouper: ['poste_obc'] });
+    const mesures = new Map(parPoste.groupes.map((g) => [g.cle[0], g]));
+    const projections = new Map(disponible ? agreger({ filtres: filtresProjection, regrouper: ['poste_obc'] }).groupes.map((g) => [g.cle[0], g]) : []);
+    const mesure = (poste) => mesures.get(poste) || { jh_interne: 0, jh_at: 0 };
+    const projeter = (valeur) => (ecoules ? valeur + (valeur / ecoules) * restants : valeur);
+    const projection = (poste) => {
+      const g = projections.get(poste) || { jh_interne: 0, jh_at: 0 };
+      return { jh_interne: g.jh_interne, jh_at: g.jh_at, interne: projeter(g.jh_interne), at: projeter(g.jh_at) };
+    };
+
+    // Tuiles
+    const consommeSuivi = total(agreger({ filtres: { ...selection, poste_obc: budgetes.map((p) => p.poste_obc) } }).total);
+    const consommeHorsSocle = horsSocle ? total(agreger({ filtres: { ...selection, poste_obc: horsSocle.poste_obc } }).total) : 0;
+    const budgetTotal = budgetes.reduce((s, p) => s + (Number(p.budget_total) || 0), 0);
+    const prevision = budgetTotal * prorata;
+    const ecart = ecartAffiche(consommeSuivi - prevision);
+    const tuiles = {
+      consomme_suivi: formaterJH(consommeSuivi),
+      budget_total: formaterJH(budgetTotal),
+      prevision: baseProjection ? formaterJH(prevision) : TIRET_CADRATIN,
+      ecart: baseProjection ? ecart.texte : TIRET_CADRATIN,
+      hors_socle: formaterJH(consommeHorsSocle),
+    };
+    const libelles = {
+      prevision: periode !== null ? 'Prévision (1/12 du budget annuel)' : baseProjection ? `Prévision au rythme (${ecoules}/12 mois)` : 'Prévision au rythme',
+    };
+
+    // Détail par objet de coût : 14 colonnes affichées.
+    function ligneTableau(poste) {
+      const m = mesure(poste.poste_obc);
+      const reel = total(m);
+      const p = projection(poste.poste_obc);
+      const projete = p.interne + p.at;
+      const cellules = [poste.libelle, formaterJH(m.jh_interne), formaterJH(m.jh_at), formaterJH(reel), disponible ? formaterJH(projete) : TIRET_CADRATIN];
+      const couleursLigne = Array(14).fill(null);
+      if (poste.budgete) {
+        const bi = Number(poste.budget_interne) || 0;
+        const bat = Number(poste.budget_at) || 0;
+        const bt = Number(poste.budget_total) || 0;
+        cellules.push(formaterJH(bi), formaterJH(bat), formaterJH(bt));
+        if (baseProjection) {
+          const ecarts = [reel - bt * prorata, m.jh_interne - bi * prorata, m.jh_at - bat * prorata].map(ecartAffiche);
+          cellules.push(formaterJH(bt * prorata), ...ecarts.map((e) => e.texte));
+          ecarts.forEach((e, i) => (couleursLigne[9 + i] = e.couleur));
+        } else {
+          cellules.push(TIRET_CADRATIN, TIRET_CADRATIN, TIRET_CADRATIN, TIRET_CADRATIN);
+        }
+        if (disponible) {
+          const e = ecartAffiche(projete - bt);
+          cellules.push(e.texte);
+          couleursLigne[12] = e.couleur;
+        } else cellules.push(TIRET_CADRATIN);
+        cellules.push(estNul(bt) ? TIRET_CADRATIN : formaterPart(reel, bt));
+      } else {
+        while (cellules.length < 14) cellules.push(TIRET_CADRATIN);
+      }
+      return { poste_obc: poste.poste_obc, libelle: poste.libelle, cellules, couleurs: couleursLigne, total: reel, budgete: Boolean(poste.budgete) };
+    }
+    const nonBudgetes = [
+      ...referentiel.filter((p) => !p.budgete && !p.hors_socle),
+      ...[...mesures.keys()].filter((p) => !connus.has(p)).map((p) => ({ poste_obc: p, libelle: String(p), budgete: false, hors_socle: false })),
+    ].filter((p) => !estNul(total(mesure(p.poste_obc))));
+    const lignes = [...budgetes, ...nonBudgetes]
+      .map(ligneTableau)
+      .sort((a, b) => b.total - a.total || comparerTexte(a.libelle, b.libelle));
+    const ligneHorsSocle = horsSocle && mesures.has(horsSocle.poste_obc) ? ligneTableau(horsSocle) : null;
+    const tableau = {
+      alerte: alerteEcart(parPoste.groupes.reduce((s, g) => s + total(g), 0), total(parPoste.total)),
+      lignes: lignes.map(({ total: _, budgete, ...l }) => l),
+      hors_socle: ligneHorsSocle ? (({ total: _, budgete, ...l }) => l)(ligneHorsSocle) : null,
+    };
+
+    // Consommé vs prévision et projection : postes budgétés dans l'ordre du tableau, puis Projets hors socle.
+    const postesGraphiques = [
+      ...lignes.filter((l) => l.budgete).map((l) => referentiel.find((p) => p.poste_obc === l.poste_obc)),
+      ...(ligneHorsSocle ? [horsSocle] : []),
+    ];
+    const consommePrevision = {
+      lignes: postesGraphiques.map((p) => ({
+        poste_obc: p.poste_obc,
+        libelle: p.libelle,
+        consomme: total(mesure(p.poste_obc)),
+        prevision: p.budgete && baseProjection ? (Number(p.budget_total) || 0) * prorata : null,
+        couleur: p.hors_socle ? SERIE_HORS_SOCLE_OBC : SERIE_INTERNE,
+      })),
+    };
+    const message = !baseProjection ? MESSAGE_PROJECTION_INDISPONIBLE : periode !== null ? MESSAGE_DISPONIBLE_CUMUL : null;
+    const dernierPublie = baseProjection ? `${annee}-${String(ecoules).padStart(2, '0')}` : '';
+    const moisNonPublies = publique && Array.isArray((donnees.meta || {}).mois_non_publies) ? donnees.meta.mois_non_publies : [];
+    const projectionModele = {
+      message,
+      indication: message || `Extrapolation au rythme moyen constaté depuis janvier (${ecoules} mois écoulés, ${restants} restants jusqu’à décembre) — une hypothèse de tendance, pas une prévision certaine.`,
+      mention_mois_non_publies: disponible && moisNonPublies.some((m) => dansAnnee(m) && String(m) < dernierPublie) ? MENTION_MOIS_NON_PUBLIES : null,
+      legende: SEGMENTS_PROJECTION.map((s) => s.libelle),
+      piles: disponible
+        ? postesGraphiques.map((p) => {
+            const proj = projection(p.poste_obc);
+            const valeurs = [proj.jh_interne, proj.jh_at, proj.interne - proj.jh_interne, proj.at - proj.jh_at];
+            return {
+              poste_obc: p.poste_obc,
+              libelle: p.libelle,
+              total: proj.interne + proj.at,
+              segments: SEGMENTS_PROJECTION.map((s, i) => ({ libelle: s.libelle, valeur: valeurs[i], couleur: s.couleur, infobulle: `${s.libelle} : ${formaterJH(valeurs[i])} JH` })),
+            };
+          })
+        : [],
+    };
+
+    // Évolution mensuelle des OBC : calque de l'évolution des CDV.
+    const valeursMois = new Map();
+    for (const g of agreger({ filtres: { annee_mois: moisAffiches, ...filtrePole }, regrouper: ['poste_obc', 'annee_mois'] }).groupes) {
+      valeursMois.set(JSON.stringify(g.cle), total(g));
+    }
+    const valeurMois = (poste, m) => valeursMois.get(JSON.stringify([poste, m])) || 0;
+    const axe = [...budgetes, ...(horsSocle ? [horsSocle] : [])]
+      .filter((p) => moisAffiches.some((m) => valeurMois(p.poste_obc, m) > 1e-9))
+      .map((p) => ({ poste_obc: p.poste_obc, libelle: p.libelle }));
+    const totauxAxe = axe.map((a) => moisAffiches.reduce((s, m) => s + valeurMois(a.poste_obc, m), 0));
+    const evolution = {
+      axe,
+      series: moisAffiches.map((m) => {
+        const valeurs = axe.map((a) => valeurMois(a.poste_obc, m));
+        return {
+          annee_mois: m,
+          libelle: libelleMois(m),
+          couleur: couleurMois(m),
+          valeurs,
+          infobulles: valeurs.map((v, i) => `${libelleMois(m)} : ${formaterJH(v)} JH (${formaterPart(v, totauxAxe[i])} de l’OBC)`),
+        };
+      }),
+      etiquettes: moisAffiches.length * axe.length <= BARRES_MAX_TOTAUX,
+    };
+
+    return {
+      version: donnees.version,
+      titre: baseProjection ? `${TITRE_OBC} — ${annee}` : TITRE_OBC,
+      filtres: options,
+      indication: periode === null ? `Chiffres cumulés sur les ${mois.length} mois disponibles.` : 'Chiffres du mois sélectionné uniquement.',
+      mention_cumul_partiel: mention,
+      tuiles,
+      libelles,
+      couleurs: { ecart: baseProjection ? ecart.couleur : null },
+      consomme_prevision: consommePrevision,
+      projection: projectionModele,
+      evolution,
+      tableau,
+    };
+  }
+
+  // --- Briques communes aux Vues Collaborateur et Prestataire -------------------------------------
+  // Les catégories exclusives sont lues dans `categorie` et rangées par `rang_categorie` (colonne Python de
+  // la table nominative, SPEC-0008 section 9) : le JS ne connaît aucun libellé de catégorie, seulement la
+  // couleur d'affichage de chaque rang.
+
+  const COULEURS_CATEGORIES = { 1: 'var(--rose-vif)', 2: 'var(--taupe)', 3: 'var(--bleu-acier)' };
+  const HEX_CATEGORIES = { 1: MARQUE['rose-vif'], 2: MARQUE.taupe, 3: MARQUE['bleu-acier'] };
+
+  /** Catégories de la table, ordre `rang_categorie` : libellé (`categorie`) et vrai si leurs lignes sont des lignes de projet. */
+  function categoriesDeLaTable(agreger) {
+    const parRang = new Map();
+    for (const g of agreger({ regrouper: ['rang_categorie', 'categorie', 'est_projet'] }).groupes) {
+      const [rang, libelle, estProjet] = g.cle;
+      if (!Number.isInteger(rang)) continue;
+      const connue = parRang.get(rang);
+      if (!connue) parRang.set(rang, { rang, libelle: libelle === null || libelle === undefined ? '' : String(libelle), projets: estProjet === true });
+      else if (estProjet === true) connue.projets = true;
+    }
+    return [...parRang.values()].sort((a, b) => a.rang - b.rang);
+  }
+
+  /**
+   * Catégories de la fiche d'un collaborateur : toujours la liste embarquée (`donnees.categories`, trois entrées,
+   * SPEC-0008 section 4), complétée des rangs de la table ; le libellé lu dans `categorie` prime sur celui de la liste.
+   */
+  function categoriesCollaborateur(donnees, agreger) {
+    const parRang = new Map(categoriesDeLaTable(agreger).map((c) => [c.rang, c]));
+    for (const c of Array.isArray(donnees.categories) ? donnees.categories : []) {
+      if (!parRang.has(c.rang)) parRang.set(c.rang, { rang: c.rang, libelle: c.libelle, projets: false });
+    }
+    return [...parRang.values()].sort((a, b) => a.rang - b.rang);
+  }
+
+  /** Camembert des catégories (SPEC-0008 section 6) : parts strictement positives, ordre `rang_categorie`. */
+  function repartitionCategories(agreger, filtres, categories) {
+    const resultat = agreger({ filtres, regrouper: ['rang_categorie'] });
+    const valeurs = new Map(resultat.groupes.map((g) => [g.cle[0], total(g)]));
+    const totalSelection = total(resultat.total);
+    const parts = categories
+      .filter((c) => (valeurs.get(c.rang) || 0) > 1e-9)
+      .map((c) => {
+        const valeur = valeurs.get(c.rang);
+        return {
+          rang: c.rang,
+          libelle: c.libelle,
+          total: valeur,
+          etiquette: totalSelection > 0 && valeur / totalSelection >= SEUIL_ETIQUETTE - 1e-12,
+          couleur: COULEURS_CATEGORIES[c.rang] || FOND_NEUTRE,
+        };
+      });
+    return { parts, total: totalSelection };
+  }
+
+  /** Barres JH interne / JH AT par `annee_mois` de la table (`mois`), total au sommet masqué au-delà de 12 barres. */
+  function evolutionMensuelle(agreger, filtres, mois) {
+    const parMois = new Map(agreger({ filtres, regrouper: ['annee_mois'] }).groupes.map((g) => [g.cle[0], g]));
+    return {
+      barres: mois.map((m) => {
+        const g = parMois.get(m);
+        return { annee_mois: m, libelle: libelleMois(m), jh_interne: g ? g.jh_interne : 0, jh_at: g ? g.jh_at : 0 };
+      }),
+      totaux_affiches: mois.length <= BARRES_MAX_TOTAUX,
+    };
+  }
+
+  /** Rattachement d'un ensemble de `parent` : « CDV <n> », le `parent`, « plusieurs », ou vide. */
+  function libelleRattachement(ensemble, parents) {
+    const valeur = uniqueOuPlusieurs(ensemble);
+    return valeur === '' || valeur === PLUSIEURS ? valeur : libelleParent(valeur, parents.get(valeur));
+  }
+
+  // --- Modèle de la Vue Collaborateur (fonctions pures, SPEC-0008) -------------------------------
+
+  const OPTION_CHOISIR_COLLABORATEUR = '— Choisir un collaborateur —';
+  const MESSAGE_CHOISIR_COLLABORATEUR = 'Choisissez un collaborateur dans la liste.';
+
+  function etatInitialCollaborateur() {
+    return { collaborateur: null, periode: null, panneaux: [], deplies: [], provenance: null };
+  }
+
+  /** Options de la liste : nom affiché (saisie la plus récente), homonymes suivis de leur identifiant. */
+  function optionsCollaborateur(noms) {
+    const occurrences = new Map();
+    for (const { nom } of noms.values()) occurrences.set(nom, (occurrences.get(nom) || 0) + 1);
+    const options = [...noms.entries()]
+      .map(([id, { nom }]) => ({ valeur: id, libelle: occurrences.get(nom) > 1 ? `${nom} (${id})` : String(nom) }))
+      .sort((a, b) => comparerTexte(a.libelle, b.libelle) || comparerTexte(a.valeur, b.valeur));
+    return [{ valeur: null, libelle: OPTION_CHOISIR_COLLABORATEUR }, ...options];
+  }
+
+  /** Panneau d'une tuile de catégorie (SPEC-0008 section 5) ; ses lignes viennent d'une requête filtrée sur `rang_categorie`. */
+  function panneauCategorie(agreger, selection, categorie, attendu, moisColonnes, parents) {
+    const filtres = { ...selection, rang_categorie: categorie.rang };
+    const colonne = categorie.projets ? 'cle_projet' : 'activite';
+    const groupes = agreger({ filtres, regrouper: [colonne] }).groupes;
+    const parMois = agreger({ filtres, regrouper: [colonne, 'annee_mois'] }).groupes;
+    const parentsDe = valeursParCle(agreger({ filtres, regrouper: [colonne, 'parent'] }).groupes);
+    const somme = groupes.reduce((s, g) => s + total(g), 0);
+    const trierLignes = (lignes) => lignes.sort((a, b) => b.total - a.total || comparerTexte(a.cle, b.cle));
+    const panneau = {
+      titre: categorie.libelle,
+      message: groupes.length ? null : MESSAGE_AUCUNE_LIGNE,
+      alerte: alerteEcart(somme, attendu),
+      mois: moisColonnes,
+    };
+    if (!categorie.projets) {
+      panneau.lignes = trierLignes(
+        groupes.map((g) => ({
+          cle: g.cle[0],
+          activite: g.cle[0],
+          regroupement: libelleRattachement(parentsDe.get(g.cle[0]), parents),
+          total: total(g),
+          mois: cellulesMois(moisColonnes, parMois.filter((x) => x.cle[0] === g.cle[0]), 1),
+        })),
+      );
+      return panneau;
+    }
+    const descriptions = new Map();
+    for (const g of agreger({ filtres, regrouper: ['cle_projet', 'code_projet', 'libelle_projet'] }).groupes) {
+      if (!descriptions.has(g.cle[0])) descriptions.set(g.cle[0], { code: g.cle[1] || '', libelle: g.cle[2] || '' });
+    }
+    const parGroupe = new Map();
+    for (const g of groupes) {
+      const cle = g.cle[0];
+      const rattachement = uniqueOuPlusieurs(parentsDe.get(cle));
+      const description = descriptions.get(cle) || { code: '', libelle: '' };
+      if (!parGroupe.has(rattachement)) parGroupe.set(rattachement, []);
+      parGroupe.get(rattachement).push({
+        cle,
+        code: description.code,
+        projet: description.libelle,
+        total: total(g),
+        mois: cellulesMois(moisColonnes, parMois.filter((x) => x.cle[0] === cle), 1),
+      });
+    }
+    const ordre = [...parGroupe.keys()].filter((r) => r !== PLUSIEURS).sort(parOrdre(parents));
+    if (parGroupe.has(PLUSIEURS)) ordre.push(PLUSIEURS);
+    panneau.groupes = ordre.map((r) => {
+      const couleur = r === PLUSIEURS ? { fond: FOND_NEUTRE, hex: NEUTRE } : couleurParent(parents.get(r));
+      return { libelle: r === PLUSIEURS ? PLUSIEURS : libelleParent(r, parents.get(r)), fond: couleur.fond, texte: texteSur(couleur.hex), lignes: trierLignes(parGroupe.get(r)) };
+    });
+    return panneau;
+  }
+
+  function modeleCollaborateur(donnees, etat, moteur) {
+    const table = donnees.table;
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const { parents, noms } = reperes(table);
+    const { periode, mois, options } = filtresCommuns(agreger, donnees.version === 'public', { periode: etat.periode });
+    const choisi = etat.collaborateur !== null && etat.collaborateur !== undefined && noms.has(etat.collaborateur) ? etat.collaborateur : null;
+    const modele = {
+      version: donnees.version,
+      filtres: { collaborateur: optionsCollaborateur(noms), periode: options.periode },
+      indication: periode === null
+        ? `Chiffres cumulés sur les ${mois.length} mois disponibles.`
+        : 'Chiffres du mois sélectionné uniquement (l’évolution mensuelle d’un collaborateur reste sur toute la période).',
+      message: choisi === null ? MESSAGE_CHOISIR_COLLABORATEUR : null,
+      retour_prestataire: choisi !== null && etat.provenance === 'prestataire',
+      tuiles: null,
+      categories: null,
+      evolution: null,
+      parents: null,
+      repartition: null,
+      tableau: null,
+    };
+    if (choisi === null) return modele;
+
+    const filtreCollaborateur = { id_collaborateur: choisi };
+    const selection = periode === null ? filtreCollaborateur : { ...filtreCollaborateur, annee_mois: periode };
+    const moisColonnes = periode === null ? mois : [periode];
+
+    // Tuiles
+    const totalSelection = agreger({ filtres: selection }).total;
+    modele.tuiles = {
+      total_jh: formaterJH(total(totalSelection)),
+      jh_interne: formaterJH(totalSelection.jh_interne),
+      jh_at: formaterJH(totalSelection.jh_at),
+      part_at: formaterPart(totalSelection.jh_at, total(totalSelection)),
+    };
+
+    // Tuiles de catégorie et leurs panneaux : N en cle_projet (catégorie des lignes de projet) ou en activités.
+    const categories = categoriesCollaborateur(donnees, agreger);
+    const parRang = new Map(agreger({ filtres: selection, regrouper: ['rang_categorie'], distincts: ['cle_projet', 'activite'] }).groupes.map((g) => [g.cle[0], g]));
+    const ouverts = Array.isArray(etat.panneaux) ? etat.panneaux : [];
+    modele.categories = categories.map((c) => {
+      const g = parRang.get(c.rang);
+      const nombre = g ? (c.projets ? g.distincts.cle_projet : g.distincts.activite) : 0;
+      const valeur = g ? total(g) : 0;
+      const ouvert = ouverts.includes(c.rang);
+      return {
+        rang: c.rang,
+        libelle: c.libelle,
+        valeur: `${formaterEntier(nombre)} • ${formaterJH(valeur)} JH`,
+        ouvert,
+        panneau: ouvert ? panneauCategorie(agreger, selection, c, valeur, moisColonnes, parents) : null,
+      };
+    });
+
+    // Graphiques : l'évolution porte sur tous les mois, les répartitions sur la sélection.
+    modele.evolution = evolutionMensuelle(agreger, filtreCollaborateur, mois);
+    const niveau1 = agreger({ filtres: selection, regrouper: ['parent'] });
+    const groupesParents = niveau1.groupes.filter((g) => !estNul(total(g))).sort((a, b) => parOrdre(parents)(a.cle[0], b.cle[0]));
+    modele.parents = { barres: groupesParents.map((g) => ({ parent: g.cle[0], jh_interne: g.jh_interne, jh_at: g.jh_at })) };
+    modele.repartition = repartitionCategories(agreger, selection, categories);
+
+    // Détail par regroupement : blocs (requête par `parent`), puis activités (requête par `activite`).
+    const deplies = Array.isArray(etat.deplies) ? etat.deplies : [];
+    const blocs = groupesParents.map((g) => {
+      const cle = g.cle[0];
+      const couleur = couleurParent(parents.get(cle));
+      const deplie = deplies.includes(cle);
+      const bloc = {
+        cle,
+        libelle: cle,
+        resume: `${formaterJH(total(g))} JH (${formaterJH(g.jh_interne)} int. / ${formaterJH(g.jh_at)} AT)`,
+        jh_interne: g.jh_interne,
+        jh_at: g.jh_at,
+        total: total(g),
+        fond: couleur.fond,
+        texte: texteSur(couleur.hex),
+        deplie,
+        alerte: null,
+        activites: null,
+      };
+      if (deplie) {
+        const filtresBloc = { ...selection, parent: cle };
+        const parActivite = agreger({ filtres: filtresBloc, regrouper: ['activite'] }).groupes;
+        const parMois = agreger({ filtres: filtresBloc, regrouper: ['activite', 'annee_mois'] }).groupes;
+        const objets = agreger({ filtres: filtresBloc, regrouper: ['activite', 'objet_cout'] }).groupes;
+        bloc.alerte = alerteEcart(parActivite.reduce((s, x) => s + total(x), 0), bloc.total);
+        bloc.activites = parActivite
+          .filter((x) => !estNul(total(x)))
+          .map((x) => ({
+            cle: x.cle[0],
+            activite: x.cle[0],
+            objet_cout: valeurUnique(objets, x.cle[0]),
+            jh_interne: x.jh_interne,
+            jh_at: x.jh_at,
+            total: total(x),
+            mois: cellulesMois(moisColonnes, parMois.filter((y) => y.cle[0] === x.cle[0]), 1),
+          }))
+          .sort((a, b) => b.total - a.total || comparerTexte(a.activite, b.activite));
+      }
+      return bloc;
+    });
+    modele.tableau = {
+      mois: moisColonnes,
+      message: blocs.length ? null : MESSAGE_VIDE,
+      alerte: alerteEcart(niveau1.groupes.reduce((s, g) => s + total(g), 0), total(niveau1.total)),
+      blocs,
+    };
+    return modele;
+  }
+
+  // --- Modèle de la Vue Prestataire (fonctions pures, SPEC-0009) ---------------------------------
+  // Une ligne de prestataire est une ligne de `est_prestataire` vrai (colonne Python). Seules déterminations
+  // faites ici, parce qu'elles dépendent des filtres : rattachement principal, règle « plusieurs », part.
+
+  const MESSAGE_AUCUN_PRESTATAIRE = 'Aucun prestataire pour cette sélection.';
+  const COLONNES_TEXTE_PRESTATAIRE = ['nom', 'pole'];
+
+  function etatInitialPrestataire() {
+    return { periode: null, pole: null, regroupements: 'tous', tri: {} };
+  }
+
+  /** Rattachement principal : `parent` de plus grand Total JH strictement positif, le premier en `ordre_parent` à égalité. */
+  function rattachementPrincipal(groupes, parents) {
+    let meilleur = null;
+    for (const g of groupes) {
+      const valeur = total(g);
+      if (valeur <= 1e-9) continue;
+      if (meilleur === null || valeur > meilleur.valeur + 1e-9 || (Math.abs(valeur - meilleur.valeur) <= 1e-9 && parOrdre(parents)(g.cle[1], meilleur.parent) < 0)) {
+        meilleur = { parent: g.cle[1], valeur };
+      }
+    }
+    return meilleur === null ? TIRET_CADRATIN : libelleParent(meilleur.parent, parents.get(meilleur.parent));
+  }
+
+  function trierPrestataires(lignes, tri) {
+    const colonne = tri && tri.colonne ? tri.colonne : 'total';
+    const signe = tri && tri.colonne ? (tri.sens === 'asc' ? 1 : -1) : -1;
+    const comparer = (a, b) => (COLONNES_TEXTE_PRESTATAIRE.includes(colonne) ? comparerTexte(a[colonne], b[colonne]) : a[colonne] - b[colonne]);
+    return [...lignes].sort((a, b) => signe * comparer(a, b) || comparerTexte(a.nom, b.nom) || comparerTexte(a.id_collaborateur, b.id_collaborateur));
+  }
+
+  function modelePrestataire(donnees, etat, moteur) {
+    const table = donnees.table;
+    const agreger = (requete) => moteur.agreger(table, requete);
+    const { parents, noms } = reperes(table);
+    const { periode, pole, mois, valeursCdv, base, options } = filtresCommuns(agreger, donnees.version === 'public', etat);
+    const filtreRegroupements = etat.regroupements === 'cdv' ? { cdv: valeursCdv } : etat.regroupements === 'hors_cdv' ? { cdv: [null] } : {};
+    // `perimetre` : toutes les lignes qui passent les trois filtres (dénominateurs) ; `selection` : leurs lignes de prestataire.
+    const perimetre = { ...base, ...filtreRegroupements };
+    const selection = { ...perimetre, est_prestataire: true };
+
+    // Tuiles
+    const totalSelection = agreger({ filtres: selection, distincts: ['id_collaborateur'] }).total;
+    const projetsSuivis = agreger({ filtres: { ...selection, est_projet: true }, distincts: ['cle_projet'] }).total;
+    const totalPerimetre = agreger({ filtres: perimetre }).total;
+    const tuiles = {
+      prestataires: formaterEntier(totalSelection.distincts.id_collaborateur),
+      total_jh: formaterJH(total(totalSelection)),
+      projets_suivis: `${formaterEntier(projetsSuivis.distincts.cle_projet)} • ${formaterJH(total(projetsSuivis))} JH`,
+      // Total du périmètre nul (somme flottante comprise) : part à 0, comme le prévoit formaterPart.
+      part_departement: formaterPart(total(totalSelection), estNul(total(totalPerimetre)) ? 0 : total(totalPerimetre)),
+    };
+
+    // Graphiques
+    const barres = agreger({ filtres: selection, regrouper: ['parent'] })
+      .groupes.filter((g) => !estNul(total(g)))
+      .sort((a, b) => parOrdre(parents)(a.cle[0], b.cle[0]))
+      .map((g) => {
+        const couleur = couleurParent(parents.get(g.cle[0]));
+        return { parent: g.cle[0], total: total(g), couleur: couleur.fond, hex: couleur.hex };
+      });
+    const filtresEvolution = { ...(pole === null ? {} : { pole }), ...filtreRegroupements, est_prestataire: true };
+
+    // Détail par prestataire : une ligne par `id_collaborateur` de la sélection, ligne à 0 JH comprise.
+    const parPrestataire = agreger({ filtres: selection, regrouper: ['id_collaborateur'] }).groupes;
+    const projetsPar = new Map(
+      agreger({ filtres: { ...selection, est_projet: true }, regrouper: ['id_collaborateur'], distincts: ['cle_projet'] }).groupes.map((g) => [g.cle[0], g.distincts.cle_projet]),
+    );
+    const polesPar = valeursParCle(agreger({ filtres: selection, regrouper: ['id_collaborateur', 'pole'] }).groupes);
+    const parentsPar = agreger({ filtres: selection, regrouper: ['id_collaborateur', 'parent'] }).groupes;
+    const lignesDetail = parPrestataire.map((g) => {
+      const id = g.cle[0];
+      return {
+        id_collaborateur: id,
+        nom: (noms.get(id) || { nom: id }).nom,
+        pole: [...(polesPar.get(id) || [])].sort(comparerPoles).join(', '),
+        rattachement: rattachementPrincipal(parentsPar.filter((x) => x.cle[0] === id), parents),
+        projets: projetsPar.get(id) || 0,
+        total: total(g),
+      };
+    });
+    const detail = {
+      message: lignesDetail.length ? null : MESSAGE_AUCUN_PRESTATAIRE,
+      alerte: alerteEcart(parPrestataire.reduce((s, g) => s + total(g), 0), total(totalSelection)),
+      lignes: trierPrestataires(lignesDetail, etat.tri),
+    };
+
+    // Croisement prestataire × projet : même périmètre au numérateur et au dénominateur.
+    const filtresProjets = { ...perimetre, est_projet: true };
+    const prestatairesPar = new Map(agreger({ filtres: { ...filtresProjets, est_prestataire: true }, regrouper: ['cle_projet'] }).groupes.map((g) => [g.cle[0], total(g)]));
+    const parentsDe = valeursParCle(agreger({ filtres: filtresProjets, regrouper: ['cle_projet', 'parent'] }).groupes);
+    const descriptions = new Map();
+    for (const g of agreger({ filtres: filtresProjets, regrouper: ['cle_projet', 'code_projet', 'libelle_projet'] }).groupes) {
+      if (!descriptions.has(g.cle[0])) descriptions.set(g.cle[0], { code: g.cle[1] || '', libelle: g.cle[2] || '' });
+    }
+    const lignesCroisement = agreger({ filtres: filtresProjets, regrouper: ['cle_projet'] })
+      .groupes.filter((g) => g.cle[0] !== '' && g.cle[0] !== null && total(g) > 1e-9)
+      .map((g) => {
+        const cle = g.cle[0];
+        const valeur = total(g);
+        const prestataires = prestatairesPar.get(cle) || 0;
+        const description = descriptions.get(cle) || { code: '', libelle: '' };
+        return {
+          cle,
+          code: description.code,
+          projet: description.libelle,
+          rattachement: libelleRattachement(parentsDe.get(cle), parents),
+          total: valeur,
+          jh_prestataires: prestataires,
+          part: formaterPart(prestataires, valeur),
+          rapport: prestataires / valeur,
+        };
+      })
+      .sort((a, b) => (Math.abs(a.rapport - b.rapport) > 1e-12 ? b.rapport - a.rapport : 0) || b.total - a.total || comparerTexte(a.cle, b.cle))
+      .map(({ rapport, ...ligne }) => ligne);
+
+    return {
+      version: donnees.version,
+      filtres: options,
+      indication: periode === null ? `Chiffres cumulés sur les ${mois.length} mois disponibles.` : 'Chiffres du mois sélectionné uniquement (l’évolution mensuelle reste sur toute la période).',
+      tuiles,
+      parents: { barres },
+      groupes: repartitionGroupes(agreger, selection),
+      repartition: repartitionCategories(agreger, selection, categoriesDeLaTable(agreger)),
+      evolution: evolutionMensuelle(agreger, filtresEvolution, mois),
+      detail,
+      croisement: { message: lignesCroisement.length ? null : MESSAGE_VIDE_PROJETS, lignes: lignesCroisement },
+    };
   }
 
   // --- Couche DOM --------------------------------------------------------------------------------
@@ -1590,7 +2746,7 @@
           return creer(
             document,
             'tr',
-            { 'data-collaborateur': c.id_collaborateur },
+            { class: 'ligne-cliquable', 'data-collaborateur': c.id_collaborateur, tabindex: '0', title: 'Ouvrir la fiche collaborateur' },
             cellule('td', c.nom),
             cellule('td', formaterJH(c.jh_interne), { class: 'nombre' }),
             cellule('td', formaterJH(c.jh_at), { class: 'nombre' }),
@@ -1673,6 +2829,13 @@
     }
 
     brancherActivation(tableau, activer);
+    if (corpsClassement && typeof dependances.ouvrirVue === 'function') {
+      // ECR-002 RN-10 : une ligne du classement ouvre la fiche du collaborateur, avec la période choisie ici.
+      brancherActivation(corpsClassement, (cible) => {
+        const tr = cible.closest('tr[data-collaborateur]');
+        if (tr) dependances.ouvrirVue('collaborateur', { collaborateur: tr.getAttribute('data-collaborateur'), periode: etat.periode, provenance: null });
+      });
+    }
     listePeriode.addEventListener('change', () => {
       etat = { ...etat, periode: valeurListe(listePeriode) };
       rendre(TOUT);
@@ -2159,9 +3322,1372 @@
     return { element: racineVue, monter, redessinerGraphiques };
   }
 
+  /** Entrées de légende posées sur le fond de la page : la couleur du texte suit le thème (fontColor). */
+  function entreeLegende(Chart, texte, couleur, rang, visible) {
+    return { text: texte, fontColor: Chart.defaults ? Chart.defaults.color : undefined, fillStyle: couleur, strokeStyle: couleur, hidden: !visible, datasetIndex: rang };
+  }
+
+  function visibiliteSerie(chart, rang) {
+    return typeof chart.isDatasetVisible === 'function' ? chart.isDatasetVisible(rang) : true;
+  }
+
+  /** Total au sommet d'une pile verticale : un seul, porté par la dernière série, masqué au-delà de 12 barres. */
+  function totalAuSommet(affiche, valeur) {
+    return {
+      display: (c) => affiche() && c.datasetIndex === c.chart.data.datasets.length - 1,
+      formatter: (_, c) => valeur(c.dataIndex),
+      anchor: 'end',
+      align: 'end',
+      font: { weight: 'bold' },
+    };
+  }
+
+  /** Vue Projet (ECR-004) : filtres, tuiles cliquables et panneaux, répartitions, graphiques par mois, détail. */
+  function creerVueProjet(document, donnees, dependances) {
+    const { moteur, Chart } = dependances;
+    const publique = donnees.version === 'public';
+    let etat = etatInitialProjet();
+    let modele = modeleProjet(donnees, etat, moteur);
+    const outils = outilsTableau(document);
+    const { cellule, ligneMessage, chevron } = outils;
+    const texte = (classe, attributs, contenu) => creer(document, 'p', { class: classe, ...(attributs || {}) }, contenu);
+
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'projet', 'aria-labelledby': 'titre-vue-projet' });
+    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-projet', class: 'titre-vue' }, 'Vue Projet'));
+
+    // Filtres : CDV (premier niveau) et son badge, Période, Pôle OGUR.
+    const listeCdv = creerListe(document, 'projet-filtre-cdv', 'cdv', modele.filtres.cdv);
+    const listePeriode = creerListe(document, 'projet-filtre-periode', 'periode', modele.filtres.periode);
+    const listePole = creerListe(document, 'projet-filtre-pole', 'pole', modele.filtres.pole);
+    const badge = creer(document, 'span', { class: 'badge-cdv', 'data-badge-cdv': true, hidden: true });
+    const filtreCdv = filtreListe(document, listeCdv, 'CDV');
+    filtreCdv.appendChild(badge);
+    const indication = texte('indication', { 'data-indication': true });
+    const mention = texte('indication mention', { 'data-mention-cumul': true, hidden: true });
+    racineVue.append(
+      creer(document, 'div', { class: 'filtres' }, filtreCdv, filtreListe(document, listePeriode, 'Période'), filtreListe(document, listePole, 'Pôle OGUR')),
+      indication,
+      mention,
+    );
+
+    // Tuiles : quatre simples, quatre cliquables (boutons qui ouvrent ou ferment leur panneau).
+    const tuiles = creerTuiles(document, [['projets', 'Projets distincts'], ['total_jh', 'Total JH'], ['jh_interne', 'JH interne'], ['jh_at', 'JH AT']]);
+    const CLIQUABLES = [['nouveautes', 'Nouveautés'], ['etudes', 'Études distinctes'], ['inactifs', 'Inactifs depuis 3 mois+'], ['planif', 'Sans aucune saisie (planif)']];
+    const boutonsTuiles = {};
+    const etudesNombre = creer(document, 'span', {});
+    const etudesJh = creer(document, 'span', { class: 'tuile-valeur-secondaire' });
+    for (const [cle, libelle] of CLIQUABLES) {
+      tuiles.libelles[cle] = creer(document, 'span', { class: 'tuile-libelle', 'data-libelle': true }, libelle);
+      tuiles.valeurs[cle] = cle === 'etudes' ? creer(document, 'span', { class: 'tuile-valeur', 'data-valeur': true }, etudesNombre, ' • ', etudesJh) : creer(document, 'span', { class: 'tuile-valeur', 'data-valeur': true });
+      boutonsTuiles[cle] = creer(document, 'button', { type: 'button', class: 'tuile tuile-cliquable', 'data-tuile': cle, 'aria-expanded': 'false' }, tuiles.libelles[cle], tuiles.valeurs[cle]);
+      tuiles.element.appendChild(boutonsTuiles[cle]);
+    }
+    racineVue.appendChild(tuiles.element);
+    const zonePanneaux = creer(document, 'div', { class: 'panneaux' });
+    racineVue.appendChild(zonePanneaux);
+
+    // Graphiques
+    const carteNombre = creerCarte(document, 'Répartition du nombre de projets', 'repartition_nombre', 'carte-repartition');
+    const messageNombre = texte('legende-graphique', { hidden: true });
+    carteNombre.element.appendChild(messageNombre);
+    const carteConsomme = creerCarte(document, 'Répartition du consommé', 'repartition_consomme', 'carte-repartition');
+    const messageConsomme = texte('legende-graphique', { hidden: true });
+    carteConsomme.element.appendChild(messageConsomme);
+    const carteActifs = creerCarte(document, 'Nombre de projets actifs par mois', 'projets_actifs_mois', 'carte-evolution');
+    const carteMois = creerCarte(document, 'Consommé projets par mois', 'consomme_mois', 'carte-evolution');
+    racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteNombre.element, carteConsomme.element, carteActifs.element, carteMois.element));
+
+    // Détails des projets : boutons, recherche, tableau.
+    const champRecherche = creer(document, 'input', { type: 'search', class: 'champ-recherche', 'data-recherche': true, placeholder: 'Rechercher un code ou un libellé de projet', 'aria-label': 'Rechercher un projet' });
+    champRecherche.value = '';
+    const compteur = creer(document, 'span', { class: 'compteur-recherche', 'data-compteur-recherche': true, role: 'status', hidden: true });
+    const boutonDeplier = creer(document, 'button', { type: 'button', class: 'bouton-perimetre', 'data-action': 'tout-deplier' }, 'Tout déplier');
+    const boutonReplier = creer(document, 'button', { type: 'button', class: 'bouton-perimetre', 'data-action': 'tout-replier' }, 'Tout replier');
+    const tableau = creer(document, 'table', { class: 'tableau-detail tableau-projets' });
+    racineVue.appendChild(
+      creer(
+        document,
+        'section',
+        { class: 'carte carte-tableau', 'data-section': 'detail-projets' },
+        creer(document, 'h3', {}, 'Détails des projets'),
+        creer(document, 'div', { class: 'barre-outils' }, creer(document, 'div', { class: 'boutons' }, boutonDeplier, boutonReplier), champRecherche, compteur),
+        creer(document, 'div', { class: 'tableau-defilant' }, tableau),
+      ),
+    );
+
+    // --- Graphiques Chart.js ---
+    const graphiques = {};
+    const repartitions = () => modele.repartitions;
+
+    function hauteurRepartition() {
+      const barres = repartitions().mode === 'projet' ? repartitions().nombre.barres.length : 1;
+      return `${Math.max(320, 60 + 28 * barres)}px`;
+    }
+
+    function donneesNombre() {
+      const r = repartitions();
+      if (r.mode === 'classification') {
+        return { labels: ['Projets'], datasets: r.nombre.series.map((s) => ({ label: s.libelle, data: [s.valeur], backgroundColor: s.couleur })) };
+      }
+      return { labels: r.nombre.barres.map((b) => b.libelle), datasets: [{ label: 'Mois actifs', data: r.nombre.barres.map((b) => b.valeur), backgroundColor: r.nombre.barres.map((b) => b.couleur) }] };
+    }
+
+    function donneesConsomme() {
+      const r = repartitions();
+      if (r.mode === 'classification') {
+        return { labels: ['Projets'], datasets: r.consomme.series.map((s) => ({ label: s.libelle, data: [s.valeur], backgroundColor: s.couleur })) };
+      }
+      const barres = r.consomme.barres;
+      return {
+        labels: barres.map((b) => b.libelle),
+        datasets: [
+          { label: 'JH interne', data: barres.map((b) => b.jh_interne), backgroundColor: SERIE_INTERNE },
+          { label: 'JH AT', data: barres.map((b) => b.jh_at), backgroundColor: SERIE_AT },
+        ],
+      };
+    }
+
+    function donneesActifs() {
+      const barres = modele.projets_actifs_mois.barres;
+      return {
+        labels: barres.map((b) => b.libelle),
+        datasets: SERIES_CLASSIFICATION.map((s) => ({ label: s.libelle, data: barres.map((b) => b[s.cle]), backgroundColor: s.couleur })),
+      };
+    }
+
+    function donneesMois() {
+      const barres = modele.consomme_mois.barres;
+      return {
+        labels: barres.map((b) => b.libelle),
+        datasets: [
+          { label: 'JH interne', data: barres.map((b) => b.jh_interne), backgroundColor: SERIE_INTERNE },
+          { label: 'JH AT', data: barres.map((b) => b.jh_at), backgroundColor: SERIE_AT },
+        ],
+      };
+    }
+
+    /** Légende des répartitions : « Hors Socle : X (Y %) » en mode classification, séries JH en mode projet. */
+    function legendeRepartition(nom) {
+      return (chart) => {
+        const r = repartitions();
+        const jeux = chart.data.datasets || [];
+        if (r.mode === 'classification') {
+          const textes = r[nom].legende;
+          if (!textes) return [];
+          return jeux.map((jeu, i) => entreeLegende(Chart, textes[i] || jeu.label, jeu.backgroundColor, i, visibiliteSerie(chart, i)));
+        }
+        if (nom === 'nombre') return [];
+        return jeux.map((jeu, i) => entreeLegende(Chart, jeu.label, jeu.backgroundColor, i, visibiliteSerie(chart, i)));
+      };
+    }
+
+    function infobulleRepartition(nom) {
+      return (c) => {
+        const r = repartitions();
+        if (r.mode === 'classification') return r[nom].infobulles[c.datasetIndex] || '';
+        if (nom === 'nombre') return `Mois actifs : ${formaterEntier(c.parsed.x)}`;
+        return infobulleJH(c);
+      };
+    }
+
+    function creerGraphiques() {
+      const communes = { responsive: true, maintainAspectRatio: false, animation: false };
+      for (const [nom, carte, donneesGraphique] of [['nombre', carteNombre, donneesNombre], ['consomme', carteConsomme, donneesConsomme]]) {
+        graphiques[nom] = new Chart(carte.canvas, {
+          type: 'bar',
+          data: donneesGraphique(),
+          options: {
+            ...communes,
+            indexAxis: 'y',
+            scales: { x: { stacked: true }, y: { stacked: true } },
+            plugins: {
+              legend: { position: 'bottom', labels: { generateLabels: legendeRepartition(nom) } },
+              tooltip: { callbacks: { title: (elements) => (elements.length ? String(elements[0].label) : ''), label: infobulleRepartition(nom) } },
+              datalabels: { display: false },
+            },
+          },
+        });
+      }
+      graphiques.actifs = new Chart(carteActifs.canvas, {
+        type: 'bar',
+        data: donneesActifs(),
+        options: {
+          ...communes,
+          layout: { padding: { top: 22 } },
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: { callbacks: { label: (c) => `${c.dataset.label} : ${formaterEntier(c.parsed.y)}` } },
+            datalabels: totalAuSommet(
+              () => modele.projets_actifs_mois.totaux_affiches,
+              (rang) => {
+                const barre = modele.projets_actifs_mois.barres[rang];
+                return barre ? formaterEntier(barre.hors_socle + barre.prarch) : '';
+              },
+            ),
+          },
+        },
+      });
+      graphiques.mois = new Chart(carteMois.canvas, {
+        type: 'bar',
+        data: donneesMois(),
+        options: {
+          ...communes,
+          layout: { padding: { top: 22 } },
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: { callbacks: { label: infobulleJH } },
+            datalabels: totalAuSommet(
+              () => modele.consomme_mois.totaux_affiches,
+              (rang) => {
+                const barre = modele.consomme_mois.barres[rang];
+                return barre ? formaterJH(barre.jh_interne + barre.jh_at) : '';
+              },
+            ),
+          },
+        },
+      });
+    }
+
+    function rendreGraphiques() {
+      const r = repartitions();
+      carteNombre.titre.textContent = r.nombre.titre;
+      carteConsomme.titre.textContent = r.consomme.titre;
+      for (const [carte, message, contenu] of [[carteNombre, messageNombre, r.nombre], [carteConsomme, messageConsomme, r.consomme]]) {
+        const texteMessage = r.mode === 'classification' ? contenu.message : contenu.barres.length ? null : MESSAGE_VIDE;
+        message.textContent = texteMessage || '';
+        message.hidden = !texteMessage;
+        carte.canvas.parentNode.style.height = hauteurRepartition();
+      }
+    }
+
+    function mettreAJourGraphiques() {
+      mettreAJourDonnees(graphiques.nombre, donneesNombre());
+      mettreAJourDonnees(graphiques.consomme, donneesConsomme());
+      mettreAJourDonnees(graphiques.actifs, donneesActifs());
+      mettreAJourDonnees(graphiques.mois, donneesMois());
+    }
+
+    // --- Rendu ---
+    function rendreFiltres() {
+      listeCdv.value = etat.cdv === null ? '' : etat.cdv;
+      listePeriode.value = etat.periode === null ? '' : etat.periode;
+      listePole.value = etat.pole === null ? '' : etat.pole;
+      badge.textContent = modele.badge ? modele.badge.libelle : '';
+      badge.hidden = !modele.badge;
+      if (modele.badge) {
+        badge.style.backgroundColor = modele.badge.couleur;
+        badge.style.color = modele.badge.texte;
+      }
+      indication.textContent = modele.indication;
+      mention.textContent = modele.mention_cumul_partiel || '';
+      mention.hidden = !modele.mention_cumul_partiel;
+    }
+
+    function rendreTuiles() {
+      for (const cle of ['projets', 'total_jh', 'jh_interne', 'jh_at', 'nouveautes', 'inactifs', 'planif']) tuiles.valeurs[cle].textContent = modele.tuiles[cle];
+      etudesNombre.textContent = modele.tuiles.etudes;
+      etudesJh.textContent = modele.tuiles.etudes_jh;
+      tuiles.libelles.nouveautes.textContent = modele.libelles.nouveautes;
+      for (const cle of ['inactifs', 'planif']) tuiles.valeurs[cle].style.color = modele.couleurs[cle] || '';
+      for (const [cle] of CLIQUABLES) boutonsTuiles[cle].setAttribute('aria-expanded', modele.panneaux[cle] ? 'true' : 'false');
+    }
+
+    /** Collaborateurs dépliés sous une ligne de panneau, dans une ligne qui couvre toute la largeur. */
+    function sousTableauPanneau(collaborateurs, colonnes, cellulesCollaborateur, largeur) {
+      const corps = creer(document, 'tbody', {});
+      if (!collaborateurs.length) corps.appendChild(ligneMessage(MESSAGE_AUCUN_COLLABORATEUR, 'vide', colonnes.length));
+      for (const c of collaborateurs) corps.appendChild(creer(document, 'tr', { class: 'niveau-3', 'data-collaborateur': true, 'data-cle': c.id_collaborateur }, ...cellulesCollaborateur(c)));
+      const sousTableau = creer(document, 'table', { class: 'sous-tableau' }, creer(document, 'thead', {}, creer(document, 'tr', {}, ...colonnes.map((e) => cellule('th', e[0], { scope: 'col', class: e[1] || null })))), corps);
+      return creer(document, 'tr', { class: 'sous-lignes' }, creer(document, 'td', { colspan: String(largeur) }, sousTableau));
+    }
+
+    function lignePanneau(nom, ligne, cellules) {
+      const attributs = { class: 'ligne-panneau', 'data-ligne-panneau': true, 'data-cle': ligne.cle };
+      if (ligne.depliable) {
+        attributs['aria-expanded'] = ligne.deplie ? 'true' : 'false';
+        attributs.tabindex = '0';
+      }
+      const [premiere, ...autres] = cellules;
+      return creer(document, 'tr', attributs, creer(document, 'td', {}, ligne.depliable ? chevron(ligne.deplie) : null, premiere), ...autres.map((t) => (typeof t === 'string' ? cellule('td', t) : t)));
+    }
+
+    const nombreTd = (valeur) => cellule('td', formaterJH(valeur), { class: 'nombre' });
+
+    function rendrePanneau(nom) {
+      const p = modele.panneaux[nom];
+      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': nom });
+      conteneur.appendChild(creer(document, 'h3', {}, p.titre));
+      if (p.alerte) conteneur.appendChild(texte('message-alerte', { role: 'alert' }, p.alerte));
+      if (p.message) {
+        conteneur.appendChild(texte('legende-graphique', {}, p.message));
+        return conteneur;
+      }
+      const corps = creer(document, 'tbody', {});
+      let entetes;
+      if (nom === 'nouveautes') {
+        entetes = ['Code', 'Projet', 'Rattachement', 'Objet de coût', `JH du mois`];
+        for (const groupe of p.groupes) {
+          const tr = creer(document, 'tr', { class: 'groupe-panneau' }, cellule('td', groupe.libelle, { colspan: '5' }));
+          tr.style.backgroundColor = groupe.fond;
+          tr.style.color = groupe.texte;
+          corps.appendChild(tr);
+          for (const l of groupe.lignes) {
+            corps.appendChild(lignePanneau(nom, l, [l.code, l.projet, l.rattachement, l.objet_cout, nombreTd(l.jh)]));
+            if (l.collaborateurs) corps.appendChild(sousTableauCollaborateursProjet(l.collaborateurs, 5));
+          }
+        }
+      } else if (nom === 'etudes') {
+        entetes = ['Libellé', 'Rattachement', 'JH', 'Objet de coût'];
+        for (const l of p.lignes) {
+          corps.appendChild(lignePanneau(nom, l, [l.libelle, l.rattachement, nombreTd(l.jh), l.objet_cout]));
+          if (l.alerte) corps.appendChild(ligneMessage(l.alerte, 'alerte', 4));
+          if (l.collaborateurs) {
+            corps.appendChild(
+              sousTableauPanneau(
+                l.collaborateurs,
+                [['Collaborateur'], ['Pôle OGUR'], ['Total JH', 'nombre'], ...p.mois.map((m) => [libelleMois(m), 'nombre'])],
+                (c) => [cellule('td', c.nom), cellule('td', c.pole), nombreTd(c.total), ...p.mois.map((m) => cellule('td', c.mois[m], { class: 'nombre' }))],
+                4,
+              ),
+            );
+          }
+        }
+      } else if (nom === 'inactifs') {
+        entetes = ['Projet', 'Code', 'Objet de coût', 'Rattachement', 'Dernière saisie'];
+        for (const l of p.lignes) {
+          corps.appendChild(lignePanneau(nom, l, [l.projet, l.code, l.objet_cout, l.rattachement, l.derniere_saisie]));
+          if (l.collaborateurs) corps.appendChild(sousTableauCollaborateursProjet(l.collaborateurs, 5));
+        }
+      } else {
+        entetes = ['Code', 'Libellé', 'Objet de coût', 'Rattachement'];
+        for (const l of p.lignes) corps.appendChild(lignePanneau(nom, l, [l.code, l.libelle, l.objet_cout, l.rattachement]));
+      }
+      conteneur.appendChild(
+        creer(
+          document,
+          'div',
+          { class: 'tableau-defilant' },
+          creer(document, 'table', { class: 'tableau-detail tableau-panneau' }, creer(document, 'thead', {}, creer(document, 'tr', {}, ...entetes.map((e) => cellule('th', e, { scope: 'col' })))), corps),
+        ),
+      );
+      return conteneur;
+    }
+
+    function sousTableauCollaborateursProjet(collaborateurs, largeur) {
+      return sousTableauPanneau(
+        collaborateurs,
+        [['Collaborateur'], ['Pôle OGUR'], ['Total JH', 'nombre'], ['Dernière saisie']],
+        (c) => [cellule('td', c.nom), cellule('td', c.pole), nombreTd(c.total), cellule('td', c.derniere_saisie)],
+        largeur,
+      );
+    }
+
+    function rendrePanneaux() {
+      zonePanneaux.replaceChildren(...PANNEAUX_PROJET.filter((nom) => modele.panneaux[nom]).map(rendrePanneau));
+    }
+
+    // Colonnes d'une ligne projet (SPEC-0006 section 7) ; Statut n'est pas triable, ni Collaborateurs en public.
+    const COLONNES = [
+      ['code', 'Code'], ['projet', 'Projet'], ['objet_cout', 'Objet de coût'], ['effectif', 'Collaborateurs'], ['statut', 'Statut'],
+      ['jh_interne', 'JH interne'], ['jh_at', 'JH AT'], ['total', 'Total JH'], ['derniere_saisie', 'Dernière saisie'],
+    ];
+    const NUMERIQUES = ['effectif', 'jh_interne', 'jh_at', 'total'];
+
+    function enteteColonne(colonne, libelle) {
+      const classe = NUMERIQUES.includes(colonne) ? 'nombre' : null;
+      if (colonne === 'statut' || (colonne === 'effectif' && publique)) return cellule('th', libelle, { scope: 'col', class: classe, 'data-colonne': colonne });
+      const tri = etat.tri && etat.tri.colonne ? etat.tri : { colonne: 'total', sens: 'desc' };
+      return cellule('th', libelle, {
+        scope: 'col',
+        class: classe ? `triable ${classe}` : 'triable',
+        tabindex: '0',
+        'data-colonne': colonne,
+        'data-tri': colonne,
+        'aria-sort': tri.colonne === colonne ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none',
+      });
+    }
+
+    function segmentsDOM(segments) {
+      return segments.map((s) => (s.surligne ? creer(document, 'mark', { class: 'surlignage', 'data-surligne': true }, s.texte) : document.createTextNode(s.texte)));
+    }
+
+    function rendreTableau() {
+      const largeur = COLONNES.length;
+      const corps = creer(document, 'tbody', {});
+      if (modele.tableau.alerte) corps.appendChild(ligneMessage(modele.tableau.alerte, 'alerte', largeur));
+      if (modele.tableau.message) corps.appendChild(ligneMessage(modele.tableau.message, 'vide', largeur));
+      for (const bloc of modele.tableau.blocs) {
+        const tr = creer(
+          document,
+          'tr',
+          { class: 'niveau-1 bloc-projets', 'data-niveau': '1', 'data-cle': bloc.cle, 'aria-expanded': bloc.deplie ? 'true' : 'false', tabindex: '0' },
+          creer(document, 'td', {}, chevron(bloc.deplie), creer(document, 'span', { class: 'libelle' }, bloc.libelle)),
+          cellule('td', bloc.resume),
+          cellule('td', ''),
+          cellule('td', bloc.effectif, { class: 'nombre' }),
+          cellule('td', ''),
+          nombreTd(bloc.jh_interne),
+          nombreTd(bloc.jh_at),
+          nombreTd(bloc.total),
+          cellule('td', ''),
+        );
+        tr.style.backgroundColor = bloc.fond;
+        tr.style.color = bloc.texte;
+        corps.appendChild(tr);
+        for (const projet of bloc.projets || []) {
+          const attributs = { class: 'niveau-2', 'data-niveau': '2', 'data-cle': projet.cle, 'data-parent': bloc.cle };
+          if (projet.badge_alerte) attributs.class += projet.couleur_alerte === COULEUR_CRITIQUE ? ' alerte-critique' : ' alerte-avertissement';
+          if (projet.depliable) {
+            attributs['aria-expanded'] = projet.deplie ? 'true' : 'false';
+            attributs.tabindex = '0';
+          }
+          const badges = projet.classifications.map((c) => creer(document, 'span', { class: c === 'PRARCH' ? 'badge badge-prarch' : 'badge badge-hors-socle' }, c));
+          if (projet.badge_alerte) badges.push(creer(document, 'span', { class: projet.couleur_alerte === COULEUR_CRITIQUE ? 'badge badge-critique' : 'badge badge-avertissement' }, projet.badge_alerte));
+          corps.appendChild(
+            creer(
+              document,
+              'tr',
+              attributs,
+              creer(document, 'td', {}, projet.depliable ? chevron(projet.deplie) : null, ...segmentsDOM(projet.segments.code)),
+              creer(document, 'td', {}, ...segmentsDOM(projet.segments.projet)),
+              cellule('td', projet.objet_cout),
+              cellule('td', projet.effectif, { class: 'nombre' }),
+              creer(document, 'td', { class: 'statut' }, ...badges),
+              nombreTd(projet.jh_interne),
+              nombreTd(projet.jh_at),
+              nombreTd(projet.total),
+              cellule('td', projet.derniere_saisie),
+            ),
+          );
+          if (!projet.collaborateurs) continue;
+          if (projet.alerte) corps.appendChild(ligneMessage(projet.alerte, 'alerte', largeur));
+          const mois = modele.tableau.mois;
+          const sousCorps = creer(document, 'tbody', {});
+          if (!projet.collaborateurs.length) sousCorps.appendChild(ligneMessage(MESSAGE_AUCUN_COLLABORATEUR, 'vide', 5 + mois.length));
+          for (const c of projet.collaborateurs) {
+            sousCorps.appendChild(
+              creer(
+                document,
+                'tr',
+                { class: 'niveau-3', 'data-niveau': '3', 'data-cle': c.id_collaborateur },
+                cellule('td', c.nom),
+                cellule('td', c.pole),
+                nombreTd(c.jh_interne),
+                nombreTd(c.jh_at),
+                nombreTd(c.total),
+                ...mois.map((m) => cellule('td', c.mois[m], { class: 'nombre' })),
+              ),
+            );
+          }
+          const entete3 = creer(
+            document,
+            'tr',
+            { class: 'entete-niveau', 'data-entete': '3' },
+            ...[['Collaborateur'], ['Pôle OGUR'], ['JH interne', 'nombre'], ['JH AT', 'nombre'], ['Total JH', 'nombre']].map(([e, c]) => cellule('th', e, { scope: 'col', class: c || null })),
+            ...mois.map((m) => cellule('th', libelleMois(m), { scope: 'col', class: 'nombre', 'data-mois': m })),
+          );
+          corps.appendChild(
+            creer(document, 'tr', { class: 'sous-lignes' }, creer(document, 'td', { colspan: String(largeur) }, creer(document, 'table', { class: 'sous-tableau' }, creer(document, 'thead', {}, entete3), sousCorps))),
+          );
+        }
+      }
+      tableau.replaceChildren(creer(document, 'thead', {}, creer(document, 'tr', { class: 'entete-niveau', 'data-entete': '2' }, ...COLONNES.map(([c, l]) => enteteColonne(c, l)))), corps);
+      compteur.textContent = modele.tableau.compteur || '';
+      compteur.hidden = !modele.tableau.compteur;
+    }
+
+    /** Ne garde que les dépliages d'éléments qui existent encore (SPEC-0006 section 7). */
+    function elaguer() {
+      const blocs = new Set(modele.existants.blocs);
+      const projets = new Set(modele.existants.projets.map((c) => JSON.stringify(c)));
+      const deplies = (etat.deplies || []).filter((d) => (d.length === 1 ? blocs.has(d[0]) : projets.has(JSON.stringify(d))));
+      const lignesOuvertes = {};
+      for (const nom of PANNEAUX_PROJET) {
+        const p = modele.panneaux[nom];
+        if (p) lignesOuvertes[nom] = new Set((p.groupes ? p.groupes.flatMap((g) => g.lignes) : p.lignes).map((l) => l.cle));
+      }
+      const panneauxDeplies = (etat.panneaux_deplies || []).filter(([nom, cle]) => !lignesOuvertes[nom] || lignesOuvertes[nom].has(cle));
+      etat = { ...etat, deplies, panneaux_deplies: panneauxDeplies };
+    }
+
+    function recalculer() {
+      modele = modeleProjet(donnees, etat, moteur);
+      elaguer();
+    }
+
+    function rendre(parties) {
+      recalculer();
+      if (parties.filtres) rendreFiltres();
+      if (parties.tuiles) rendreTuiles();
+      if (parties.panneaux) rendrePanneaux();
+      if (parties.graphiques) {
+        rendreGraphiques();
+        mettreAJourGraphiques();
+      }
+      if (parties.tableau) rendreTableau();
+    }
+
+    const TOUT = { filtres: true, tuiles: true, panneaux: true, graphiques: true, tableau: true };
+
+    // --- Interactions ---
+    function basculer(liste, chemin) {
+      return cheminDans(liste, chemin) ? liste.filter((d) => !(d.length === chemin.length && d.every((x, i) => x === chemin[i]))) : [...liste, chemin];
+    }
+
+    function activerTableau(cible) {
+      const enTete = cible.closest('th[data-tri]');
+      if (enTete) {
+        const colonne = enTete.getAttribute('data-tri');
+        const actuel = etat.tri && etat.tri.colonne ? etat.tri : { colonne: 'total', sens: 'desc' };
+        const sens = actuel.colonne === colonne ? (actuel.sens === 'asc' ? 'desc' : 'asc') : NUMERIQUES.includes(colonne) ? 'desc' : 'asc';
+        etat = { ...etat, tri: { colonne, sens } };
+        rendre({ tableau: true });
+        return;
+      }
+      const tr = cible.closest('tr[data-niveau]');
+      if (!tr) return;
+      const niveau = tr.getAttribute('data-niveau');
+      if (niveau === '1') {
+        // Pendant une recherche, le bloc reste affiché déplié : le clic ne change que l'état retrouvé (RN-5).
+        etat = { ...etat, deplies: basculer(etat.deplies, [tr.getAttribute('data-cle')]) };
+        rendre({ tableau: true });
+      } else if (niveau === '2' && !publique) {
+        etat = { ...etat, deplies: basculer(etat.deplies, [tr.getAttribute('data-parent'), tr.getAttribute('data-cle')]) };
+        rendre({ tableau: true });
+      }
+    }
+
+    function activerPanneau(cible) {
+      if (publique) return;
+      const tr = cible.closest('tr[data-ligne-panneau]');
+      const panneau = cible.closest('[data-panneau]');
+      if (!tr || !panneau || !tr.hasAttribute('aria-expanded')) return;
+      const nom = panneau.getAttribute('data-panneau');
+      etat = { ...etat, panneaux_deplies: basculer(etat.panneaux_deplies, [nom, tr.getAttribute('data-cle')]) };
+      rendre({ panneaux: true });
+    }
+
+    brancherActivation(tableau, activerTableau);
+    brancherActivation(zonePanneaux, activerPanneau);
+    for (const [cle] of CLIQUABLES) {
+      boutonsTuiles[cle].addEventListener('click', () => {
+        const panneaux = etat.panneaux.includes(cle) ? etat.panneaux.filter((p) => p !== cle) : [...etat.panneaux, cle];
+        etat = { ...etat, panneaux };
+        rendre({ tuiles: true, panneaux: true });
+      });
+    }
+    boutonDeplier.addEventListener('click', () => {
+      const ouverts = etat.deplies.filter((d) => d.length > 1);
+      etat = { ...etat, deplies: [...modele.existants.blocs.map((b) => [b]), ...ouverts] };
+      rendre({ tableau: true });
+    });
+    boutonReplier.addEventListener('click', () => {
+      etat = { ...etat, deplies: etat.deplies.filter((d) => d.length > 1) };
+      rendre({ tableau: true });
+    });
+    champRecherche.addEventListener('input', () => {
+      etat = { ...etat, recherche: champRecherche.value };
+      rendre({ tableau: true });
+    });
+    for (const [liste, cle] of [[listeCdv, 'cdv'], [listePeriode, 'periode'], [listePole, 'pole']]) {
+      liste.addEventListener('change', () => {
+        etat = { ...etat, [cle]: valeurListe(liste) };
+        rendre(TOUT);
+      });
+    }
+
+    // Premier rendu : les canvas doivent être dans le document avant la création des graphiques.
+    function monter() {
+      recalculer();
+      rendreFiltres();
+      rendreTuiles();
+      rendrePanneaux();
+      rendreGraphiques();
+      rendreTableau();
+      creerGraphiques();
+    }
+
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    return { element: racineVue, monter, redessinerGraphiques };
+  }
+
+  /** Vue OBC (ECR-005) : état du consommé par objet de coût de l'année de référence. */
+  function creerVueObc(document, donnees, dependances) {
+    const { moteur, Chart } = dependances;
+    let etat = etatInitialObc();
+    let modele = modeleObc(donnees, etat, moteur);
+    const { cellule, ligneMessage } = outilsTableau(document);
+    const texte = (classe, attributs) => creer(document, 'p', { class: classe, ...(attributs || {}) });
+
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'obc', 'aria-labelledby': 'titre-vue-obc' });
+    const titre = creer(document, 'h2', { id: 'titre-vue-obc', class: 'titre-vue', 'data-titre-vue': true });
+    racineVue.appendChild(titre);
+
+    const listePeriode = creerListe(document, 'obc-filtre-periode', 'periode', modele.filtres.periode);
+    const listePole = creerListe(document, 'obc-filtre-pole', 'pole', modele.filtres.pole);
+    const indication = texte('indication', { 'data-indication': true });
+    const mention = texte('indication mention', { 'data-mention-cumul': true, hidden: true });
+    racineVue.append(creer(document, 'div', { class: 'filtres' }, filtreListe(document, listePeriode, 'Période'), filtreListe(document, listePole, 'Pôle OGUR')), indication, mention);
+
+    const tuiles = creerTuiles(document, [
+      ['consomme_suivi', 'Consommé (objets suivis)'], ['budget_total', 'Budget annuel validé'], ['prevision', ''], ['ecart', 'Écart'], ['hors_socle', 'Projets hors socle (JH)'],
+    ]);
+    racineVue.appendChild(tuiles.element);
+
+    const carteCv = creerCarte(document, 'Consommé vs prévision', 'consomme_vs_prevision', 'carte-obc');
+    const carteProjection = creerCarte(document, 'Projection à l’année', 'projection', 'carte-obc');
+    const messageProjection = texte('legende-graphique', { hidden: true });
+    const indicationProjection = texte('indication');
+    const mentionProjection = texte('indication mention', { hidden: true });
+    carteProjection.element.append(messageProjection, indicationProjection, mentionProjection);
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle des OBC', 'evolution_obc', 'carte-evolution');
+    racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteCv.element, carteProjection.element, carteEvolution.element));
+
+    const tableau = creer(document, 'table', { class: 'tableau-detail tableau-obc' });
+    const indicationTableau = texte('indication');
+    racineVue.appendChild(
+      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail-obc' }, creer(document, 'h3', {}, 'Détail par objet de coût'), indicationTableau, creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+    );
+
+    // --- Graphiques Chart.js ---
+    const graphiques = {};
+    const PREVISION_FOND = eclaircir(NEUTRE);
+
+    function donneesCv() {
+      const lignes = modele.consomme_prevision.lignes;
+      return {
+        labels: lignes.map((l) => l.libelle),
+        datasets: [
+          { label: 'Consommé', data: lignes.map((l) => l.consomme), backgroundColor: lignes.map((l) => l.couleur) },
+          { label: 'Prévision au rythme', data: lignes.map((l) => l.prevision), backgroundColor: PREVISION_FOND, borderColor: NEUTRE, borderWidth: 1 },
+        ],
+      };
+    }
+
+    function donneesProjection() {
+      const piles = modele.projection.piles;
+      return {
+        labels: piles.map((p) => p.libelle),
+        datasets: SEGMENTS_PROJECTION.map((s, i) => ({ label: s.libelle, data: piles.map((p) => p.segments[i].valeur), backgroundColor: s.couleur })),
+      };
+    }
+
+    function donneesEvolution() {
+      return {
+        labels: modele.evolution.axe.map((a) => a.libelle),
+        datasets: modele.evolution.series.map((s) => ({ label: s.libelle, data: s.valeurs, backgroundColor: s.couleur })),
+      };
+    }
+
+    const titreInfobulle = (elements) => (elements.length ? String(elements[0].label) : '');
+
+    function creerGraphiques() {
+      const communes = { responsive: true, maintainAspectRatio: false, animation: false };
+      graphiques.cv = new Chart(carteCv.canvas, {
+        type: 'bar',
+        data: donneesCv(),
+        options: {
+          ...communes,
+          indexAxis: 'y',
+          plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { title: titreInfobulle, label: infobulleJH } }, datalabels: { display: false } },
+        },
+      });
+      graphiques.projection = new Chart(carteProjection.canvas, {
+        type: 'bar',
+        data: donneesProjection(),
+        options: {
+          ...communes,
+          indexAxis: 'y',
+          // Marge droite : l'étiquette du total, placée au bout de la pile, n'est pas rognée.
+          layout: { padding: { right: 48 } },
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: {
+              callbacks: {
+                title: titreInfobulle,
+                label: (c) => {
+                  const pile = modele.projection.piles[c.dataIndex];
+                  return pile && pile.segments[c.datasetIndex] ? pile.segments[c.datasetIndex].infobulle : '';
+                },
+              },
+            },
+            datalabels: {
+              display: (c) => c.datasetIndex === c.chart.data.datasets.length - 1,
+              formatter: (_, c) => {
+                const pile = modele.projection.piles[c.dataIndex];
+                return pile ? formaterJH(pile.total) : '';
+              },
+              anchor: 'end',
+              align: 'end',
+              font: { weight: 'bold' },
+            },
+          },
+        },
+      });
+      graphiques.evolution = new Chart(carteEvolution.canvas, {
+        type: 'bar',
+        data: donneesEvolution(),
+        options: {
+          ...communes,
+          // Marge haute : l'étiquette posée au-dessus de la plus haute barre n'est pas rognée.
+          layout: { padding: { top: 22 } },
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: {
+              callbacks: {
+                title: titreInfobulle,
+                label: (c) => (modele.evolution.series[c.datasetIndex] || { infobulles: [] }).infobulles[c.dataIndex] || '',
+              },
+            },
+            datalabels: { display: () => modele.evolution.etiquettes, formatter: (valeur) => formaterJH(valeur), anchor: 'end', align: 'end', font: { weight: 'bold' } },
+          },
+        },
+      });
+    }
+
+    // --- Rendu ---
+    function rendreEntete() {
+      titre.textContent = modele.titre;
+      listePeriode.value = etat.periode === null ? '' : etat.periode;
+      listePole.value = etat.pole === null ? '' : etat.pole;
+      indication.textContent = modele.indication;
+      mention.textContent = modele.mention_cumul_partiel || '';
+      mention.hidden = !modele.mention_cumul_partiel;
+      for (const [cle, valeur] of Object.entries(modele.tuiles)) tuiles.valeurs[cle].textContent = valeur;
+      tuiles.libelles.prevision.textContent = modele.libelles.prevision;
+      tuiles.valeurs.ecart.style.color = modele.couleurs.ecart || '';
+      const p = modele.projection;
+      carteProjection.canvas.parentNode.hidden = Boolean(p.message);
+      messageProjection.textContent = p.message || '';
+      messageProjection.hidden = !p.message;
+      indicationProjection.textContent = p.message ? '' : p.indication;
+      indicationProjection.hidden = Boolean(p.message);
+      mentionProjection.textContent = p.mention_mois_non_publies || '';
+      mentionProjection.hidden = !p.mention_mois_non_publies;
+      indicationTableau.textContent = p.indication;
+    }
+
+    const ENTETES = [
+      'Objet de coût', 'JH interne', 'JH AT', 'Total consommé', 'Projection fin d’année', 'Budget interne', 'Budget AT', 'Budget annuel validé', 'Prévision',
+      'Écart', 'Écart interne', 'Écart AT', 'Écart projeté', '% budget',
+    ];
+
+    function lignePoste(ligne) {
+      const tr = creer(
+        document,
+        'tr',
+        { class: 'ligne-obc', 'data-poste': ligne.poste_obc },
+        ...ligne.cellules.map((t, i) => {
+          const td = cellule(i === 0 ? 'th' : 'td', t, i === 0 ? { scope: 'row' } : { class: 'nombre' });
+          if (ligne.couleurs[i]) td.style.color = ligne.couleurs[i];
+          return td;
+        }),
+      );
+      return tr;
+    }
+
+    function rendreTableau() {
+      const corps = creer(document, 'tbody', {});
+      if (modele.tableau.alerte) corps.appendChild(ligneMessage(modele.tableau.alerte, 'alerte', ENTETES.length));
+      for (const ligne of modele.tableau.lignes) corps.appendChild(lignePoste(ligne));
+      if (modele.tableau.hors_socle) {
+        corps.appendChild(
+          creer(
+            document,
+            'tr',
+            { class: 'section-hors-socle' },
+            creer(document, 'td', { colspan: String(ENTETES.length), 'data-section': 'hors_socle' }, creer(document, 'span', { class: 'pastille pastille-hors-socle', 'aria-hidden': 'true' }), 'Projets hors socle'),
+          ),
+        );
+        corps.appendChild(lignePoste(modele.tableau.hors_socle));
+      }
+      tableau.replaceChildren(creer(document, 'thead', {}, creer(document, 'tr', {}, ...ENTETES.map((e, i) => cellule('th', e, { scope: 'col', class: i ? 'nombre' : null })))), corps);
+    }
+
+    function rendre() {
+      modele = modeleObc(donnees, etat, moteur);
+      rendreEntete();
+      rendreTableau();
+      mettreAJourDonnees(graphiques.cv, donneesCv());
+      mettreAJourDonnees(graphiques.projection, donneesProjection());
+      mettreAJourDonnees(graphiques.evolution, donneesEvolution());
+    }
+
+    for (const [liste, cle] of [[listePeriode, 'periode'], [listePole, 'pole']]) {
+      liste.addEventListener('change', () => {
+        etat = { ...etat, [cle]: valeurListe(liste) };
+        rendre();
+      });
+    }
+
+    function monter() {
+      rendreEntete();
+      rendreTableau();
+      creerGraphiques();
+    }
+
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    return { element: racineVue, monter, redessinerGraphiques };
+  }
+
+  // --- Briques DOM des Vues Collaborateur et Prestataire -----------------------------------------
+
+  /** Graphique en camembert : légende au texte du thème (fontColor), étiquettes masquées sous 3 %. */
+  function creerCamembert(Chart, canvas, donneesGraphique, lire) {
+    return new Chart(canvas, {
+      type: 'pie',
+      data: donneesGraphique(),
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { generateLabels: legendeCamembert(Chart, (libelle, valeur) => `${libelle} : ${formaterJH(valeur)} JH (${formaterPart(valeur, lire().total)})`) },
+          },
+          tooltip: { callbacks: { label: (c) => `${c.label} : ${formaterJH(c.parsed)} JH (${formaterPart(c.parsed, lire().total)})` } },
+          datalabels: {
+            display: (c) => Boolean((lire().parts[c.dataIndex] || {}).etiquette),
+            formatter: (valeur) => `${formaterJH(valeur)}\n${formaterPart(valeur, lire().total)}`,
+            color: (c) => {
+              const fond = (c.dataset.backgroundColor || [])[c.dataIndex] || NEUTRE;
+              return contrasteTexte(fond) === 'blanc' ? BLANC : QUASI_NOIR;
+            },
+            textAlign: 'center',
+            font: { weight: 'bold' },
+          },
+        },
+      },
+    });
+  }
+
+  /** Barres empilées JH interne / JH AT par mois, total au sommet (masqué au-delà de 12 barres). */
+  function creerEvolution(Chart, canvas, donneesGraphique, lire) {
+    return new Chart(canvas, {
+      type: 'bar',
+      data: donneesGraphique(),
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        layout: { padding: { top: 22 } },
+        scales: { x: { stacked: true }, y: { stacked: true } },
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: { callbacks: { label: infobulleJH } },
+          datalabels: totalAuSommet(
+            () => lire().totaux_affiches,
+            (rang) => {
+              const barre = lire().barres[rang];
+              return barre ? formaterJH(barre.jh_interne + barre.jh_at) : '';
+            },
+          ),
+        },
+      },
+    });
+  }
+
+  function donneesEvolutionMensuelle(evolution) {
+    return {
+      labels: evolution.barres.map((b) => b.libelle),
+      datasets: [
+        { label: 'JH interne', data: evolution.barres.map((b) => b.jh_interne), backgroundColor: SERIE_INTERNE },
+        { label: 'JH AT', data: evolution.barres.map((b) => b.jh_at), backgroundColor: SERIE_AT },
+      ],
+    };
+  }
+
+  function donneesCategories(repartition) {
+    return {
+      labels: repartition.parts.map((p) => p.libelle),
+      datasets: [{ data: repartition.parts.map((p) => p.total), backgroundColor: repartition.parts.map((p) => HEX_CATEGORIES[p.rang] || NEUTRE), borderWidth: 1 }],
+    };
+  }
+
+  /** Hauteur d'un graphique en barres horizontales : croît avec le nombre de barres. */
+  function hauteurBarres(nombre) {
+    return `${Math.max(260, 60 + 28 * nombre)}px`;
+  }
+
+  /** Vue Collaborateur (ECR-006) : fiche d'un collaborateur, version nominative seulement. */
+  function creerVueCollaborateur(document, donnees, dependances) {
+    const { moteur, Chart } = dependances;
+    const ouvrirVue = typeof dependances.ouvrirVue === 'function' ? dependances.ouvrirVue : () => {};
+    let etat = etatInitialCollaborateur();
+    let modele = modeleCollaborateur(donnees, etat, moteur);
+    const categories = categoriesCollaborateur(donnees, (requete) => moteur.agreger(donnees.table, requete));
+    const { cellule, ligneMessage, chevron } = outilsTableau(document);
+    const texte = (classe, attributs, contenu) => creer(document, 'p', { class: classe, ...(attributs || {}) }, contenu);
+
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'collaborateur', 'aria-labelledby': 'titre-vue-collaborateur' });
+    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-collaborateur', class: 'titre-vue' }, 'Vue Collaborateur'));
+
+    // Bouton de retour (SPEC-0009 section 8), filtres, indication, invitation.
+    const boutonRetour = creer(document, 'button', { type: 'button', class: 'bouton-retour', 'data-action': 'retour-prestataire', hidden: true }, '← Retour à la vue Prestataire');
+    const listeCollaborateur = creerListe(document, 'collaborateur-filtre-collaborateur', 'collaborateur', modele.filtres.collaborateur);
+    const listePeriode = creerListe(document, 'collaborateur-filtre-periode', 'periode', modele.filtres.periode);
+    const indication = texte('indication', { 'data-indication': true });
+    const invitation = texte('message-etat', { 'data-invitation': true }, MESSAGE_CHOISIR_COLLABORATEUR);
+    racineVue.append(
+      boutonRetour,
+      creer(document, 'div', { class: 'filtres' }, filtreListe(document, listeCollaborateur, 'Collaborateur'), filtreListe(document, listePeriode, 'Période')),
+      indication,
+      invitation,
+    );
+
+    // Fiche : masquée tant qu'aucun collaborateur n'est choisi.
+    const fiche = creer(document, 'div', { class: 'fiche', hidden: true });
+    racineVue.appendChild(fiche);
+    const tuiles = creerTuiles(document, [['total_jh', 'Total JH'], ['jh_interne', 'JH interne'], ['jh_at', 'JH AT (externe)'], ['part_at', 'Part AT']]);
+    const boutonsCategories = new Map();
+    for (const c of categories) {
+      const libelle = creer(document, 'span', { class: 'tuile-libelle', 'data-libelle': true }, c.libelle);
+      const valeur = creer(document, 'span', { class: 'tuile-valeur', 'data-valeur': true });
+      const bouton = creer(document, 'button', { type: 'button', class: 'tuile tuile-cliquable tuile-categorie', 'data-categorie': String(c.rang), 'aria-expanded': 'false' }, libelle, valeur);
+      bouton.style.borderTopColor = COULEURS_CATEGORIES[c.rang] ? `var(--serie-categorie-${c.rang})` : FOND_NEUTRE;
+      boutonsCategories.set(c.rang, { bouton, valeur });
+      tuiles.element.appendChild(bouton);
+    }
+    const zonePanneaux = creer(document, 'div', { class: 'panneaux' });
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_collaborateur', 'carte-evolution');
+    const carteParents = creerCarte(document, 'Répartition par regroupement (Parent)', 'parents_collaborateur', 'carte-parents');
+    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_collaborateur', 'carte-groupes');
+    const tableau = creer(document, 'table', { class: 'tableau-detail tableau-collaborateur' });
+    fiche.append(
+      tuiles.element,
+      zonePanneaux,
+      creer(document, 'div', { class: 'graphiques' }, carteEvolution.element, carteParents.element, carteCategories.element),
+      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail' }, creer(document, 'h3', {}, 'Détail par regroupement (Parent)'), creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+    );
+
+    // --- Graphiques Chart.js : créés au montage, fiche encore masquée (comme la Vue Prestataire), pour qu'une
+    // erreur de création passe par la garde de la navigation (ECR-001 RN-5) ; sans collaborateur, données vides.
+    const graphiques = {};
+    const EVOLUTION_VIDE = { barres: [], totaux_affiches: true };
+    const REPARTITION_VIDE = { parts: [], total: 0 };
+    const evolutionAffichee = () => modele.evolution || EVOLUTION_VIDE;
+    const repartitionAffichee = () => modele.repartition || REPARTITION_VIDE;
+
+    function donneesParents() {
+      const barres = modele.parents ? modele.parents.barres : [];
+      return {
+        labels: barres.map((b) => b.parent),
+        datasets: [
+          { label: 'JH interne', data: barres.map((b) => b.jh_interne), backgroundColor: SERIE_INTERNE },
+          { label: 'JH AT', data: barres.map((b) => b.jh_at), backgroundColor: SERIE_AT },
+        ],
+      };
+    }
+
+    function creerGraphiques() {
+      graphiques.evolution = creerEvolution(Chart, carteEvolution.canvas, () => donneesEvolutionMensuelle(evolutionAffichee()), evolutionAffichee);
+      graphiques.parents = new Chart(carteParents.canvas, {
+        type: 'bar',
+        data: donneesParents(),
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: { x: { stacked: true }, y: { stacked: true } },
+          plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: infobulleJH } }, datalabels: { display: false } },
+        },
+      });
+      graphiques.categories = creerCamembert(Chart, carteCategories.canvas, () => donneesCategories(repartitionAffichee()), repartitionAffichee);
+    }
+
+    // --- Rendu ---
+    function rendreTuiles() {
+      for (const [cle, valeur] of Object.entries(modele.tuiles)) tuiles.valeurs[cle].textContent = valeur;
+      for (const c of modele.categories) {
+        const tuile = boutonsCategories.get(c.rang);
+        if (!tuile) continue;
+        tuile.valeur.textContent = c.valeur;
+        tuile.bouton.setAttribute('aria-expanded', c.ouvert ? 'true' : 'false');
+      }
+    }
+
+    function enteteMois(mois) {
+      return mois.map((m) => cellule('th', libelleMois(m), { scope: 'col', class: 'nombre', 'data-mois': m }));
+    }
+
+    function rendrePanneau(c) {
+      const p = c.panneau;
+      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': String(c.rang) }, creer(document, 'h3', {}, p.titre));
+      if (p.alerte) conteneur.appendChild(texte('message-alerte', { role: 'alert' }, p.alerte));
+      if (p.message) {
+        conteneur.appendChild(texte('legende-graphique', {}, p.message));
+        return conteneur;
+      }
+      const moisTd = (l) => p.mois.map((m) => cellule('td', l.mois[m], { class: 'nombre' }));
+      const nombre = (v) => cellule('td', formaterJH(v), { class: 'nombre' });
+      const corps = creer(document, 'tbody', {});
+      let entetes;
+      if (p.groupes) {
+        entetes = [cellule('th', 'Code', { scope: 'col' }), cellule('th', 'Projet', { scope: 'col' }), cellule('th', 'Total JH', { scope: 'col', class: 'nombre' })];
+        for (const groupe of p.groupes) {
+          const td = cellule('td', groupe.libelle, { colspan: String(3 + p.mois.length) });
+          td.style.backgroundColor = groupe.fond;
+          td.style.color = groupe.texte;
+          corps.appendChild(creer(document, 'tr', { class: 'groupe-categorie' }, td));
+          for (const l of groupe.lignes) {
+            corps.appendChild(creer(document, 'tr', { class: 'ligne-panneau', 'data-ligne-panneau': true, 'data-cle': l.cle }, cellule('td', l.code), cellule('td', l.projet), nombre(l.total), ...moisTd(l)));
+          }
+        }
+      } else {
+        entetes = [cellule('th', 'Activité', { scope: 'col' }), cellule('th', 'Regroupement', { scope: 'col' }), cellule('th', 'Total JH', { scope: 'col', class: 'nombre' })];
+        for (const l of p.lignes) {
+          corps.appendChild(creer(document, 'tr', { class: 'ligne-panneau', 'data-ligne-panneau': true, 'data-cle': l.cle }, cellule('td', l.activite), cellule('td', l.regroupement), nombre(l.total), ...moisTd(l)));
+        }
+      }
+      conteneur.appendChild(
+        creer(
+          document,
+          'div',
+          { class: 'tableau-defilant' },
+          creer(document, 'table', { class: 'tableau-detail tableau-panneau' }, creer(document, 'thead', {}, creer(document, 'tr', {}, ...entetes, ...enteteMois(p.mois))), corps),
+        ),
+      );
+      return conteneur;
+    }
+
+    function rendreTableau() {
+      const mois = modele.tableau.mois;
+      const largeur = 5 + mois.length;
+      const corps = creer(document, 'tbody', {});
+      if (modele.tableau.alerte) corps.appendChild(ligneMessage(modele.tableau.alerte, 'alerte', largeur));
+      if (modele.tableau.message) corps.appendChild(ligneMessage(modele.tableau.message, 'vide', largeur));
+      for (const bloc of modele.tableau.blocs) {
+        const tr = creer(
+          document,
+          'tr',
+          { class: 'niveau-1 bloc-cdv', 'data-niveau': '1', 'data-cle': bloc.cle, 'aria-expanded': bloc.deplie ? 'true' : 'false', tabindex: '0' },
+          creer(document, 'td', { colspan: String(largeur) }, chevron(bloc.deplie), creer(document, 'span', { class: 'libelle' }, bloc.libelle), creer(document, 'span', { class: 'resume' }, bloc.resume)),
+        );
+        tr.style.backgroundColor = bloc.fond;
+        tr.style.color = bloc.texte;
+        corps.appendChild(tr);
+        if (!bloc.activites) continue;
+        if (bloc.alerte) corps.appendChild(ligneMessage(bloc.alerte, 'alerte', largeur));
+        corps.appendChild(
+          creer(
+            document,
+            'tr',
+            { class: 'entete-niveau', 'data-entete': '2' },
+            ...[['Activité'], ['Objet de coût'], ['JH interne', 'nombre'], ['JH AT', 'nombre'], ['Total JH', 'nombre']].map(([e, c]) => cellule('th', e, { scope: 'col', class: c || null })),
+            ...enteteMois(mois),
+          ),
+        );
+        for (const a of bloc.activites) {
+          corps.appendChild(
+            creer(
+              document,
+              'tr',
+              { class: 'niveau-2', 'data-niveau': '2', 'data-cle': a.cle, 'data-parent': bloc.cle },
+              cellule('td', a.activite),
+              cellule('td', a.objet_cout),
+              cellule('td', formaterJH(a.jh_interne), { class: 'nombre' }),
+              cellule('td', formaterJH(a.jh_at), { class: 'nombre' }),
+              cellule('td', formaterJH(a.total), { class: 'nombre' }),
+              ...mois.map((m) => cellule('td', a.mois[m], { class: 'nombre' })),
+            ),
+          );
+        }
+      }
+      tableau.replaceChildren(corps);
+    }
+
+    /** Ne garde ouverts que les panneaux et dépliés que les blocs qui existent encore (SPEC-0008 section 7). */
+    function elaguer() {
+      if (!modele.tableau) return;
+      const rangs = new Set(modele.categories.map((c) => c.rang));
+      const blocs = new Set(modele.tableau.blocs.map((b) => b.cle));
+      etat = { ...etat, panneaux: etat.panneaux.filter((r) => rangs.has(r)), deplies: etat.deplies.filter((p) => blocs.has(p)) };
+    }
+
+    function rendre() {
+      modele = modeleCollaborateur(donnees, etat, moteur);
+      elaguer();
+      listeCollaborateur.value = etat.collaborateur === null ? '' : etat.collaborateur;
+      listePeriode.value = etat.periode === null ? '' : etat.periode;
+      indication.textContent = modele.indication;
+      boutonRetour.hidden = !modele.retour_prestataire;
+      // L'invitation est retirée du document, et non masquée : son texte ne doit rester dans aucun élément affiché.
+      if (modele.message && !invitation.parentNode) indication.after(invitation);
+      if (!modele.message) invitation.remove();
+      fiche.hidden = !modele.tuiles;
+      if (!modele.tuiles) return;
+      rendreTuiles();
+      zonePanneaux.replaceChildren(...modele.categories.filter((c) => c.panneau).map(rendrePanneau));
+      rendreTableau();
+      carteParents.canvas.parentNode.style.height = hauteurBarres(modele.parents.barres.length);
+      mettreAJourDonnees(graphiques.evolution, donneesEvolutionMensuelle(modele.evolution));
+      mettreAJourDonnees(graphiques.parents, donneesParents());
+      mettreAJourDonnees(graphiques.categories, donneesCategories(modele.repartition));
+    }
+
+    // --- Interactions ---
+    listeCollaborateur.addEventListener('change', () => {
+      etat = { ...etat, collaborateur: valeurListe(listeCollaborateur), provenance: null };
+      rendre();
+    });
+    listePeriode.addEventListener('change', () => {
+      etat = { ...etat, periode: valeurListe(listePeriode) };
+      rendre();
+    });
+    for (const [rang, { bouton }] of boutonsCategories) {
+      bouton.addEventListener('click', () => {
+        etat = { ...etat, panneaux: etat.panneaux.includes(rang) ? etat.panneaux.filter((r) => r !== rang) : [...etat.panneaux, rang] };
+        rendre();
+      });
+    }
+    brancherActivation(tableau, (cible) => {
+      const tr = cible.closest('tr[data-niveau="1"]');
+      if (!tr) return;
+      const parent = tr.getAttribute('data-cle');
+      etat = { ...etat, deplies: etat.deplies.includes(parent) ? etat.deplies.filter((p) => p !== parent) : [...etat.deplies, parent] };
+      rendre();
+    });
+    boutonRetour.addEventListener('click', () => ouvrirVue('prestataire'));
+
+    /** Arrivée depuis une autre vue (ECR-006 RN-6) : collaborateur, période et provenance transmis ; le reste est gardé. */
+    function recevoir(transmis) {
+      etat = {
+        ...etat,
+        collaborateur: transmis && transmis.collaborateur !== undefined ? transmis.collaborateur : null,
+        periode: transmis && transmis.periode !== undefined ? transmis.periode : null,
+        provenance: transmis && transmis.provenance === 'prestataire' ? 'prestataire' : null,
+      };
+      rendre();
+    }
+
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    function monter() {
+      creerGraphiques();
+      rendre();
+    }
+
+    return { element: racineVue, monter, recevoir, redessinerGraphiques };
+  }
+
+  /** Vue Prestataire (ECR-007) : le personnel externe, version nominative seulement. */
+  function creerVuePrestataire(document, donnees, dependances) {
+    const { moteur, Chart } = dependances;
+    const ouvrirVue = typeof dependances.ouvrirVue === 'function' ? dependances.ouvrirVue : () => {};
+    let etat = etatInitialPrestataire();
+    let modele = modelePrestataire(donnees, etat, moteur);
+    const { cellule, ligneMessage } = outilsTableau(document);
+
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'prestataire', 'aria-labelledby': 'titre-vue-prestataire' });
+    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-prestataire', class: 'titre-vue' }, 'Vue Prestataire'));
+
+    const listePeriode = creerListe(document, 'prestataire-filtre-periode', 'periode', modele.filtres.periode);
+    const listePole = creerListe(document, 'prestataire-filtre-pole', 'pole', modele.filtres.pole);
+    const boutons = creerBoutons(document, 'regroupements', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.regroupements);
+    const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
+    racineVue.append(
+      creer(document, 'div', { class: 'filtres' }, filtreListe(document, listePeriode, 'Période'), filtreListe(document, listePole, 'Pôle OGUR'), filtreBoutons(document, 'Regroupements', boutons)),
+      indication,
+    );
+
+    const tuiles = creerTuiles(document, [['prestataires', 'Prestataires distincts'], ['total_jh', 'Total JH'], ['projets_suivis', 'Projets suivis'], ['part_departement', 'Part du département']]);
+    racineVue.appendChild(tuiles.element);
+
+    const carteParents = creerCarte(document, 'Répartition par regroupement', 'parents_prestataire', 'carte-parents');
+    const carteGroupes = creerCarte(document, "Répartition par groupe d'activité", 'groupes_prestataire', 'carte-groupes');
+    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_prestataire', 'carte-groupes');
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_prestataire', 'carte-evolution');
+    racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteParents.element, carteGroupes.element, carteCategories.element, carteEvolution.element));
+
+    const tableauDetail = creer(document, 'table', { class: 'tableau-detail tableau-prestataires' });
+    const tableauCroisement = creer(document, 'table', { class: 'tableau-detail tableau-croisement' });
+    racineVue.append(
+      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail_prestataires' }, creer(document, 'h3', {}, 'Détail par prestataire'), creer(document, 'div', { class: 'tableau-defilant' }, tableauDetail)),
+      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'croisement' }, creer(document, 'h3', {}, 'Croisement prestataire × projet'), creer(document, 'div', { class: 'tableau-defilant' }, tableauCroisement)),
+    );
+
+    // --- Graphiques Chart.js ---
+    const graphiques = {};
+
+    function donneesParents() {
+      const barres = modele.parents.barres;
+      return { labels: barres.map((b) => b.parent), datasets: [{ label: 'Total JH', data: barres.map((b) => b.total), backgroundColor: barres.map((b) => b.hex) }] };
+    }
+
+    function donneesGroupes() {
+      const parts = modele.groupes.parts;
+      return { labels: parts.map((p) => p.groupe), datasets: [{ data: parts.map((p) => p.total), backgroundColor: parts.map((p) => p.couleur), borderWidth: 1 }] };
+    }
+
+    function creerGraphiques() {
+      graphiques.parents = new Chart(carteParents.canvas, {
+        type: 'bar',
+        data: donneesParents(),
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            // Une seule série aux couleurs des Parents : pastille neutre dans la légende, texte du thème.
+            legend: { position: 'bottom', labels: { generateLabels: (chart) => [entreeLegende(Chart, 'Total JH', NEUTRE, 0, visibiliteSerie(chart, 0))] } },
+            tooltip: { callbacks: { label: infobulleJH } },
+            datalabels: { display: false },
+          },
+        },
+      });
+      graphiques.groupes = creerCamembert(Chart, carteGroupes.canvas, donneesGroupes, () => modele.groupes);
+      graphiques.categories = creerCamembert(Chart, carteCategories.canvas, () => donneesCategories(modele.repartition), () => modele.repartition);
+      graphiques.evolution = creerEvolution(Chart, carteEvolution.canvas, () => donneesEvolutionMensuelle(modele.evolution), () => modele.evolution);
+    }
+
+    // --- Rendu ---
+    const COLONNES_DETAIL = [['nom', 'Prestataire', true], ['pole', 'Pôle OGUR', true], ['rattachement', 'CDV / rattachement principal', false], ['projets', 'Nombre de projets', true], ['total', 'JH', true]];
+    const NUMERIQUES = ['projets', 'total'];
+    const COLONNES_CROISEMENT = [['code', 'Code'], ['projet', 'Projet'], ['rattachement', 'CDV / rattachement'], ['total', 'Total JH'], ['jh_prestataires', 'JH prestataires'], ['part', 'Part prestataires']];
+
+    function enteteDetail(colonne, libelle, triable) {
+      const classe = NUMERIQUES.includes(colonne) ? 'nombre' : null;
+      if (!triable) return cellule('th', libelle, { scope: 'col', 'data-colonne': colonne });
+      const tri = etat.tri && etat.tri.colonne ? etat.tri : { colonne: 'total', sens: 'desc' };
+      return cellule('th', libelle, {
+        scope: 'col',
+        class: classe ? `triable ${classe}` : 'triable',
+        tabindex: '0',
+        'data-colonne': colonne,
+        'data-tri': colonne,
+        'aria-sort': tri.colonne === colonne ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none',
+      });
+    }
+
+    function rendreDetail() {
+      const d = modele.detail;
+      const corps = creer(document, 'tbody', {});
+      if (d.alerte) corps.appendChild(ligneMessage(d.alerte, 'alerte', COLONNES_DETAIL.length));
+      if (d.message) corps.appendChild(ligneMessage(d.message, 'vide', COLONNES_DETAIL.length));
+      for (const l of d.lignes) {
+        const lien = creer(document, 'button', { type: 'button', class: 'lien-fiche', 'data-ouvrir-fiche': l.id_collaborateur, title: 'Ouvrir la fiche collaborateur' }, l.nom, creer(document, 'span', { class: 'fleche', 'aria-hidden': 'true' }, ' →'));
+        corps.appendChild(
+          creer(
+            document,
+            'tr',
+            { 'data-prestataire': l.id_collaborateur },
+            creer(document, 'td', { 'data-colonne': 'nom' }, lien),
+            cellule('td', l.pole, { 'data-colonne': 'pole' }),
+            cellule('td', l.rattachement, { 'data-colonne': 'rattachement' }),
+            cellule('td', formaterEntier(l.projets), { class: 'nombre', 'data-colonne': 'projets' }),
+            cellule('td', formaterJH(l.total), { class: 'nombre', 'data-colonne': 'total' }),
+          ),
+        );
+      }
+      tableauDetail.replaceChildren(creer(document, 'thead', {}, creer(document, 'tr', {}, ...COLONNES_DETAIL.map(([c, l, t]) => enteteDetail(c, l, t)))), corps);
+    }
+
+    function rendreCroisement() {
+      const c = modele.croisement;
+      const corps = creer(document, 'tbody', {});
+      if (c.message) corps.appendChild(ligneMessage(c.message, 'vide', COLONNES_CROISEMENT.length));
+      for (const l of c.lignes) {
+        corps.appendChild(
+          creer(
+            document,
+            'tr',
+            { 'data-projet': l.cle },
+            cellule('td', l.code, { 'data-colonne': 'code' }),
+            cellule('td', l.projet, { class: 'tronque', 'data-colonne': 'projet', title: l.projet }),
+            cellule('td', l.rattachement, { class: 'tronque', 'data-colonne': 'rattachement', title: l.rattachement }),
+            cellule('td', formaterJH(l.total), { class: 'nombre', 'data-colonne': 'total' }),
+            cellule('td', formaterJH(l.jh_prestataires), { class: 'nombre', 'data-colonne': 'jh_prestataires' }),
+            cellule('td', l.part, { class: 'nombre', 'data-colonne': 'part' }),
+          ),
+        );
+      }
+      const entetes = COLONNES_CROISEMENT.map(([colonne, libelle]) => cellule('th', libelle, { scope: 'col', class: ['total', 'jh_prestataires', 'part'].includes(colonne) ? 'nombre' : null, 'data-colonne': colonne }));
+      tableauCroisement.replaceChildren(creer(document, 'thead', {}, creer(document, 'tr', {}, ...entetes)), corps);
+    }
+
+    function rendre() {
+      modele = modelePrestataire(donnees, etat, moteur);
+      listePeriode.value = etat.periode === null ? '' : etat.periode;
+      listePole.value = etat.pole === null ? '' : etat.pole;
+      marquerBoutons(boutons, 'regroupements', etat.regroupements);
+      indication.textContent = modele.indication;
+      for (const [cle, valeur] of Object.entries(modele.tuiles)) tuiles.valeurs[cle].textContent = valeur;
+      carteParents.canvas.parentNode.style.height = hauteurBarres(modele.parents.barres.length);
+      rendreDetail();
+      rendreCroisement();
+      if (!graphiques.parents) return;
+      mettreAJourDonnees(graphiques.parents, donneesParents());
+      mettreAJourDonnees(graphiques.groupes, donneesGroupes());
+      mettreAJourDonnees(graphiques.categories, donneesCategories(modele.repartition));
+      mettreAJourDonnees(graphiques.evolution, donneesEvolutionMensuelle(modele.evolution));
+    }
+
+    // --- Interactions ---
+    for (const [liste, cle] of [[listePeriode, 'periode'], [listePole, 'pole']]) {
+      liste.addEventListener('change', () => {
+        etat = { ...etat, [cle]: valeurListe(liste) };
+        rendre();
+      });
+    }
+    for (const bouton of boutons) {
+      bouton.addEventListener('click', () => {
+        const regroupements = bouton.getAttribute('data-regroupements');
+        if (regroupements === etat.regroupements) return;
+        etat = { ...etat, regroupements };
+        rendre();
+      });
+    }
+    brancherActivation(tableauDetail, (cible) => {
+      const lien = cible.closest('[data-ouvrir-fiche]');
+      if (lien) {
+        // ECR-007 RN-4 : la fiche reçoit le prestataire et la période ; la Vue Prestataire garde son état.
+        ouvrirVue('collaborateur', { collaborateur: lien.getAttribute('data-ouvrir-fiche'), periode: etat.periode, provenance: 'prestataire' });
+        return;
+      }
+      const enTete = cible.closest('th[data-tri]');
+      if (!enTete) return;
+      const colonne = enTete.getAttribute('data-tri');
+      const actuel = etat.tri && etat.tri.colonne ? etat.tri : { colonne: 'total', sens: 'desc' };
+      const sens = actuel.colonne === colonne ? (actuel.sens === 'asc' ? 'desc' : 'asc') : NUMERIQUES.includes(colonne) ? 'desc' : 'asc';
+      etat = { ...etat, tri: { colonne, sens } };
+      rendre();
+    });
+
+    function monter() {
+      rendre();
+      creerGraphiques();
+    }
+
+    function redessinerGraphiques() {
+      for (const graphique of Object.values(graphiques)) graphique.update();
+    }
+
+    return { element: racineVue, monter, redessinerGraphiques };
+  }
+
+  // Vues de la navigation, dans l'ordre (ECR-001, donnée `vues`) ; `nominative` : absente de la page publique,
+  // jamais construite (ADR-0004, SPEC-0008 section 1).
   const VUES = [
     { nom: 'departement', libelle: 'Vue Département', creer: creerVueDepartement },
     { nom: 'cdv', libelle: 'Vue CDV', creer: creerVueCdv },
+    { nom: 'projet', libelle: 'Vue Projet', creer: creerVueProjet },
+    { nom: 'obc', libelle: 'Vue OBC', creer: creerVueObc },
+    { nom: 'collaborateur', libelle: 'Vue Collaborateur', creer: creerVueCollaborateur, nominative: true },
+    { nom: 'prestataire', libelle: 'Vue Prestataire', creer: creerVuePrestataire, nominative: true },
   ];
 
   /**
@@ -2172,15 +4698,31 @@
   function monterNavigation(document, application, donnees, dependances) {
     const vues = {};
     let active = null;
-    const entrees = VUES.map(({ nom, libelle }) => creer(document, 'button', { type: 'button', class: 'entree-navigation', 'data-vue': nom }, libelle));
+    // Page publique : les vues nominatives n'ont ni entrée ni élément, et ne sont jamais construites.
+    const disponibles = VUES.filter((v) => !v.nominative || donnees.version === 'nominatif');
+    const constructeurs = dependances.constructeursVues || {};
+    const entrees = disponibles.map(({ nom, libelle }) => creer(document, 'button', { type: 'button', class: 'entree-navigation', 'data-vue': nom }, libelle));
     const navigation = creer(document, 'nav', { class: 'navigation', 'aria-label': 'Vues' }, ...entrees);
     application.replaceChildren(navigation);
+    const dependancesVues = { ...dependances, ouvrirVue: (nom, transmis) => executer(() => ouvrir(nom, transmis)) };
+
+    /** Même état que RN-5 si la construction ou le rendu d'une vue échoue : aucune vue, même partielle. */
+    function executer(action) {
+      try {
+        action();
+      } catch (erreur) {
+        afficherIllisible(document, application);
+        throw erreur;
+      }
+    }
 
     function afficher(nom) {
       if (nom === active) return;
       let vue = vues[nom];
       if (!vue) {
-        vue = VUES.find((v) => v.nom === nom).creer(document, donnees, dependances);
+        const definition = disponibles.find((v) => v.nom === nom);
+        const construire = typeof constructeurs[nom] === 'function' ? constructeurs[nom] : definition.creer;
+        vue = construire(document, donnees, dependancesVues);
         vues[nom] = vue;
         application.appendChild(vue.element);
         vue.monter();
@@ -2194,18 +4736,20 @@
       active = nom;
     }
 
+    /**
+     * ECR-001 RN-6 : une vue en ouvre une autre en lui transmettant un état (`transmis`) ; la vue cible devient
+     * la vue active et garde le reste de son état, la vue d'origine est masquée et garde le sien.
+     */
+    function ouvrir(nom, transmis) {
+      if (!disponibles.some((v) => v.nom === nom)) return;
+      afficher(nom);
+      if (transmis !== undefined && typeof vues[nom].recevoir === 'function') vues[nom].recevoir(transmis);
+    }
+
     entrees.forEach((entree) => {
-      entree.addEventListener('click', () => {
-        try {
-          afficher(entree.getAttribute('data-vue'));
-        } catch (erreur) {
-          // Même état que RN-5 si la construction d'une vue échoue : aucune vue, même partielle.
-          afficherIllisible(document, application);
-          throw erreur;
-        }
-      });
+      entree.addEventListener('click', () => executer(() => afficher(entree.getAttribute('data-vue'))));
     });
-    afficher(VUES[0].nom);
+    afficher(disponibles[0].nom);
     return () => {
       for (const vue of Object.values(vues)) vue.redessinerGraphiques();
     };
@@ -2260,6 +4804,14 @@
     modeleCdv,
     ciblePart,
     cibleBarreCdv,
+    etatInitialProjet,
+    modeleProjet,
+    etatInitialObc,
+    modeleObc,
+    etatInitialCollaborateur,
+    modeleCollaborateur,
+    etatInitialPrestataire,
+    modelePrestataire,
     demarrer,
   };
 

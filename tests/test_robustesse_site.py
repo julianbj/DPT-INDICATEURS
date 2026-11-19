@@ -12,12 +12,24 @@ from pathlib import Path
 
 import pytest
 from fabriques import Chemins
-from fabriques_site import DOSSIER_SITE, copier_site, fichiers, lancer_site, nom_page
+from fabriques_site import (
+    DOSSIER_SITE,
+    copier_site,
+    equipe,
+    fichiers,
+    generer_pages,
+    jeu,
+    lancer_site,
+    nom_page,
+    saisie_mois,
+)
+from fabriques_site import bloc as bloc_page
 
 from indicateurs.antifuite import ListeExceptions, politique_au_format, scanner, zones
+from indicateurs.embarque import libelles_projet
 from indicateurs.livrables import lire_bibliotheques
 from indicateurs.modele import ErreurBloquante, LigneFaits
-from indicateurs.regles import GROUPE_CDV, GROUPES_ACTIVITE
+from indicateurs.regles import CATEGORIES, GROUPE_CDV, GROUPES_ACTIVITE
 
 AFFICHAGE = (DOSSIER_SITE / "affichage.js").read_text(encoding="utf-8")
 STYLE = (DOSSIER_SITE / "style.css").read_text(encoding="utf-8")
@@ -299,3 +311,224 @@ def test_correspondances_neutralisees_comptees_par_couple_mot_texte() -> None:
         }
     )
     assert scanner(deux_mots_un_texte, [], table, exceptions) == 2
+
+
+# --- Libellé d'affichage d'un projet (SPEC-0006 section 9) ------------------------------------------
+
+
+def _ligne_projet(activite: str, jh: float) -> LigneFaits:
+    return dataclasses.replace(
+        _PERSONNE,
+        categorie="Projets",
+        activite=activite,
+        objet_cout="P26-104",
+        classification="Hors Socle",
+        poste_obc="Hors Socle",
+        code_projet="P26-104",
+        cle_projet="P26-104",
+        jh_interne=jh,
+    )
+
+
+# Revue de code : le Total JH se cumule par activité, pas par libellé d'affichage ; deux activités qui
+# s'affichent pareil ne doivent pas additionner leurs JH pour battre une activité plus chargée.
+def test_libelle_projet_cumule_par_activite_et_non_par_libelle_affiche() -> None:
+    lignes = [
+        _ligne_projet("P26-104 - Refonte", 3.0),
+        _ligne_projet("P26-104 Refonte", 3.0),
+        _ligne_projet("P26-104 - Migration", 5.0),
+    ]
+
+    assert libelles_projet(lignes) == {"P26-104": "Migration"}
+
+
+# Revue de code : à égalité de Total JH, l'ordre alphabétique replie casse et accents (comme postes_obc) ;
+# l'ordre des points de code placerait « Zone » avant « État ».
+def test_libelle_projet_departage_les_egalites_par_ordre_alphabetique_replie() -> None:
+    lignes = [
+        _ligne_projet("P26-104 - Zone", 4.0),
+        _ligne_projet("P26-104 - État", 4.0),
+    ]
+
+    assert libelles_projet(lignes) == {"P26-104": "État"}
+
+
+# --- Feuille de style des Vues Projet et OBC ---------------------------------------------------------
+
+
+def _regles_css(selecteur: str, feuille: str = STYLE) -> str:
+    """Déclarations de toutes les règles dont la liste de sélecteurs contient exactement `selecteur`."""
+    declarations = []
+    sans_commentaires = re.sub(r"/\*.*?\*/", "", feuille, flags=re.DOTALL)
+    for selecteurs, corps in re.findall(r"([^{}]+)\{([^{}]*)\}", sans_commentaires):
+        if selecteur in (s.strip() for s in selecteurs.split(",")):
+            declarations.append(corps)
+    return "\n".join(declarations)
+
+
+# Revue de code : les 14 colonnes du tableau OBC débordaient ; en-têtes repliables sur plusieurs lignes et
+# marges réduites les font tenir aux largeurs de bureau, le défilement horizontal restant un secours.
+def test_tableau_obc_compact_avec_entetes_sur_plusieurs_lignes() -> None:
+    assert "'tableau-detail tableau-obc'" in AFFICHAGE
+    assert re.search(r"padding:\s*4px 6px", _regles_css(".tableau-obc td"))
+    entetes = _regles_css(".tableau-obc thead th")
+    assert re.search(r"white-space:\s*normal", entetes)
+    assert re.search(r"vertical-align:\s*bottom", entetes)
+    libelles = _regles_css(".tableau-obc tbody th")
+    assert re.search(r"white-space:\s*normal", libelles)
+    assert re.search(r"min-width:\s*10em", libelles)
+
+
+def _luminance(hexa: str) -> float:
+    canaux = [int(hexa[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    lineaires = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in canaux
+    ]
+    return 0.2126 * lineaires[0] + 0.7152 * lineaires[1] + 0.0722 * lineaires[2]
+
+
+def _contraste(a: str, b: str) -> float:
+    clair, fonce = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (clair + 0.05) / (fonce + 0.05)
+
+
+def _melange(hexa: str, part: float, autre: str) -> str:
+    """`color-mix(in srgb, <hexa> <part>, <autre>)`."""
+    a = [int(hexa[i : i + 2], 16) for i in (1, 3, 5)]
+    b = [int(autre[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(
+        f"{round(x * part + y * (1 - part)):02X}" for x, y in zip(a, b, strict=True)
+    )
+
+
+def _themes_css() -> tuple[str, str]:
+    """(règles hors `@media (prefers-color-scheme: dark)`, règles de ces blocs), par appariement d'accolades."""
+    hors, sombre, reste = [], [], STYLE
+    entete = "@media (prefers-color-scheme: dark)"
+    while entete in reste:
+        debut = reste.index(entete)
+        hors.append(reste[:debut])
+        position, profondeur = reste.index("{", debut) + 1, 1
+        while profondeur:
+            profondeur += {"{": 1, "}": -1}.get(reste[position], 0)
+            position += 1
+        sombre.append(reste[reste.index("{", debut) + 1 : position - 1])
+        reste = reste[position:]
+    hors.append(reste)
+    return "".join(hors), "".join(sombre)
+
+
+def _couleur_texte(declarations: str) -> str:
+    """Dernière variable `--texte-sur-…` posée en `color:` dans les déclarations."""
+    trouvees: list[str] = re.findall(
+        r"(?<![-\w])color:\s*var\(--(texte-sur-[a-z]+)\)", declarations
+    )
+    assert trouvees, "couleur de texte du badge introuvable"
+    return trouvees[-1]
+
+
+# Revue de code : en thème sombre, --status-warning est éclairci ; le badge « Inactif > 3 mois » en texte
+# blanc tombait à 2,1:1. Il passe au texte quasi noir dans ce thème (règle de contraste de SPEC-0003).
+def test_badge_avertissement_lisible_dans_les_deux_themes() -> None:
+    variables = {nom: min(valeurs) for nom, valeurs in _variables_css().items()}
+    clair, sombre = _themes_css()
+    assert re.search(
+        r"--status-warning:\s*color-mix\(in srgb, var\(--orange\) 70%, black\)", clair
+    )
+    assert re.search(
+        r"--status-warning:\s*color-mix\(in srgb, var\(--orange\) 70%, white\)", sombre
+    )
+    texte_clair = _couleur_texte(_regles_css(".badge-avertissement", clair))
+    texte_sombre = _couleur_texte(
+        _regles_css(".badge-avertissement", clair)
+        + _regles_css(".badge-avertissement", sombre)
+    )
+
+    fond_clair = _melange(variables["orange"], 0.7, "#000000")
+    fond_sombre = _melange(variables["orange"], 0.7, "#FFFFFF")
+    assert _contraste(fond_clair, variables[texte_clair]) >= 4.5
+    assert _contraste(fond_sombre, variables[texte_sombre]) >= 4.5
+
+
+def _variables_theme(regles: str) -> dict[str, str]:
+    """Déclarations `--nom: valeur;` des blocs `:root` des règles données (la dernière l'emporte)."""
+    variables: dict[str, str] = {}
+    for bloc in re.findall(r":root\s*\{(.*?)\}", regles, re.DOTALL):
+        for nom, valeur in re.findall(r"--([a-z0-9-]+)\s*:\s*([^;]+);", bloc):
+            variables[nom] = valeur.strip()
+    return variables
+
+
+def _resoudre(expression: str, variables: dict[str, str]) -> str:
+    """Valeur hexadécimale d'une couleur CSS : hexadécimale, `black`, `white`, `var(--…)` ou `color-mix(in srgb, …)`."""
+    expression = expression.strip()
+    if re.fullmatch(r"#[0-9A-Fa-f]{6}", expression):
+        return expression.upper()
+    if expression in ("black", "white"):
+        return "#000000" if expression == "black" else "#FFFFFF"
+    variable = re.fullmatch(r"var\(--([a-z0-9-]+)\)", expression)
+    if variable:
+        return _resoudre(variables[variable.group(1)], variables)
+    melange = re.fullmatch(
+        r"color-mix\(in srgb,\s*(.+?)\s+(\d+)%,\s*(.+)\)", expression
+    )
+    assert melange, f"couleur non résolue : {expression}"
+    return _melange(
+        _resoudre(melange.group(1), variables),
+        int(melange.group(2)) / 100,
+        _resoudre(melange.group(3), variables),
+    )
+
+
+def _propriete(declarations: str, nom: str) -> str:
+    trouvees = re.findall(rf"(?<![-\w]){nom}:\s*([^;]+);", declarations)
+    assert trouvees, f"{nom} introuvable"
+    return str(trouvees[-1])
+
+
+# Revue de contraste : le texte des boutons segmentés non actifs (Regroupements, Périmètre, Tout déplier…)
+# était en --secondaire (bleu moyen), à 3,1:1 sur la surface sombre. Texte, survol et bouton actif doivent
+# atteindre 4,5:1 dans les deux thèmes (règle de contraste de SPEC-0003).
+def test_boutons_segmentes_lisibles_dans_les_deux_themes() -> None:
+    # Tous les boutons segmentés des vues portent la classe `bouton-perimetre`.
+    assert "class: 'bouton-perimetre', [`data-${attribut}`]" in AFFICHAGE
+    clair, sombre = _themes_css()
+    variables_claires = _variables_theme(clair)
+    for nom_theme, variables in (
+        ("clair", variables_claires),
+        ("sombre", variables_claires | _variables_theme(sombre)),
+    ):
+        regles = clair + (sombre if nom_theme == "sombre" else "")
+        base = _regles_css(".bouton-perimetre", regles)
+        survol = _regles_css(".bouton-perimetre:hover", regles)
+        actif = _regles_css('.bouton-perimetre[aria-pressed="true"]', regles)
+        texte = _resoudre(_propriete(base, "color"), variables)
+        couples = {
+            "repos": (texte, _resoudre(_propriete(base, "background"), variables)),
+            "survol": (texte, _resoudre(_propriete(survol, "background"), variables)),
+            "actif": (
+                _resoudre(_propriete(actif, "color"), variables),
+                _resoudre(_propriete(actif, "background"), variables),
+            ),
+        }
+        for etat, (avant, fond) in couples.items():
+            assert _contraste(avant, fond) >= 4.5, (nom_theme, etat, avant, fond)
+
+
+# --- Catégories des Vues Collaborateur et Prestataire (revue de code de SPEC-0008) --------------------
+
+
+# Revue de code : la fiche d'un collaborateur montre toujours trois tuiles de catégorie (SPEC-0008 section 4,
+# ECR-006) ; leur liste ordonnée est embarquée dans le seul bloc nominatif, le bloc public n'en a pas l'usage.
+def test_categories_embarquees_dans_le_seul_bloc_nominatif(tmp_path: Path) -> None:
+    saisies = [
+        saisie_mois(qui, "2026-09", pole="A.5.1.0", activite="Réunion d'équipe")
+        for qui in equipe(3)
+    ]
+    pages = generer_pages(tmp_path, jeu(saisies), dernier_mois="2026-09")
+
+    assert bloc_page(pages.html_nominatif)["categories"] == [
+        {"rang": rang, "libelle": libelle}
+        for rang, libelle in enumerate(CATEGORIES, start=1)
+    ]
+    assert "categories" not in bloc_page(pages.html_public)

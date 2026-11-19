@@ -1,4 +1,4 @@
-# Tests JS du site (SPEC-0003, SPEC-0004, SPEC-0005) — interface attendue
+# Tests JS du site (SPEC-0003 à SPEC-0007) — interface attendue
 
 Ces tests ont été écrits depuis les specs et les fiches d'écran ([ECR-001](../../docs/ecrans/ECR-001-coquille-du-site.md), [ECR-002](../../docs/ecrans/ECR-002-vue-departement.md)), avant le code. Ils tournent sous `node --test` (`mise run test:js`), sans npm ni dépendance ([ADR-0002](../../docs/decisions/0002-refonte-table-de-faits-python-et-site-statique.md), [ADR-0005](../../docs/decisions/0005-test-de-l-affichage-par-faux-dom.md)). L'interface ci-dessous est celle que les tests appellent : à implémenter telle quelle.
 
@@ -11,6 +11,7 @@ Ne pas modifier les fichiers `*.test.js` pour les faire passer. Le faux DOM (`fa
 | `faux_dom.js` | faux DOM minimal écrit à la main ; aides `choisir`, `cliquer`, `serialiser`, `visibles`, `texte` |
 | `double_chart.js` | double de Chart.js et de chartjs-plugin-datalabels : enregistre les graphiques, déclenche les clics de barre et de légende |
 | `vue_cdv.test.js`, `navigation_cdv.test.js` | Vue CDV (SPEC-0005, [ECR-003](../../docs/ecrans/ECR-003-vue-cdv.md)) : modèle de vue, puis couche DOM (ECR-003 RN-1 à RN-10, ECR-001 RN-2 révisée) |
+| `vue_collaborateur.test.js`, `navigation_collaborateur.test.js`, `vue_prestataire.test.js`, `navigation_prestataire.test.js` | Vues Collaborateur et Prestataire (SPEC-0008, SPEC-0009) et ouverture d'une vue depuis une autre (ECR-001 RN-6) : sections dédiées ci-dessous |
 | `regression_theme.test.js` | régression : textes des graphiques illisibles en thème sombre (thème injecté par `document.defaultView`) |
 | `outils.js` | chargement des scripts du site, horloge injectée, lignes synthétiques, encodage d'un bloc, formats attendus |
 | `donnees/reference_croisee.json` | fichier de référence croisée Python→JS, **produit par Python** (`indicateurs.reference.reference_croisee()`), versionné (SPEC-0003 CA-35, CA-36) ; à régénérer depuis la racine du dépôt par `uv run python -m indicateurs.reference` après une modification du jeu synthétique, des requêtes ou de l'encodage (le test pytest `test_fichier_de_reference_a_jour` échoue tant qu'il est périmé) |
@@ -184,3 +185,198 @@ Les `jh_*`, `total`, `socles`, `autres` et `valeurs` sont des nombres ; les autr
 | en-têtes du détail | `tr[data-entete="2" \| "3"] th[data-colonne="<colonne>"]` pour chaque colonne, `data-tri="<colonne>"` en plus si elle est triable ; colonnes de mois : `th[data-mois="AAAA-MM"]`, sans `data-tri` ; en public, `th[data-colonne="effectif"]` sans `data-tri` |
 
 Les messages (sélection vide, Focus vide, CDV non visible, écart de cohérence) et les titres suffixés (« JH par CDV (projets) », « Détail par CDV (projets) ») sont cherchés par leur texte.
+
+## Navigation (ECR-001, donnée `vues`, révisions SPEC-0006 à SPEC-0009)
+
+Entrées, dans l'ordre (`nav [data-vue]`) : `departement`, `cdv`, `projet`, `obc`, puis, **en version nominative seulement**, `collaborateur` et `prestataire` (textes « Vue Département », « Vue CDV », « Vue Projet », « Vue OBC », « Vue Collaborateur », « Vue Prestataire »). La liste attendue est `ENTREES_NAVIGATION` de `outils.js`. Les tests de navigation qui comparent la liste complète restent rouges tant que les Vues Collaborateur et Prestataire (SPEC-0008, SPEC-0009) ne sont pas livrées. Comme les autres, les Vues Projet et OBC ne sont construites qu'à leur première visite.
+
+## Données ajoutées (SPEC-0006 section 9, SPEC-0007 section 8)
+
+- Table embarquée (deux versions) : colonnes d'affichage `est_projet` (booléen) et `libelle_projet` (texte, encodé par dictionnaire). `ligne()` / `lignePublique()` de `outils.js` les posent toujours (`est_projet` = `categorie === 'Projets'`, `libelle_projet` = `libelle_activite` si `cle_projet` est non vide, `''` sinon, sauf valeur fournie) ; le décodage peut donc les exiger.
+- Bloc de données : clé `postes_obc` : `[{ poste_obc, libelle, budgete, hors_socle, budget_interne, budget_at, budget_total }]` (budgets `null` pour un poste non budgété). `decoder` la rend telle quelle : `{ version, meta, table, effectifs, indicateurs, budget_obc, postes_obc }`.
+- `donnees(table, { version, effectifs, indicateurs, postes_obc, budget_obc, meta })` et `bloc(...)` (mêmes options) de `outils.js` posent ces clés ; `indicateurs` suit le schéma de `tests/conftest.py`.
+- Faux DOM : aide `saisir(champ, texte)` (pose `value`, déclenche `input`).
+
+## Vue Projet (SPEC-0006, ECR-004) — `vue_projet.test.js`, `navigation_projet.test.js`
+
+### Modèle (fonctions pures)
+
+- `etatInitialProjet() → { cdv: null, periode: null, pole: null, panneaux: [], panneaux_deplies: [], deplies: [], tri: {}, recherche: '' }` ;
+  `cdv` : `null` (Toutes les CDV) ou un `parent` ; `panneaux` : sous-ensemble ouvert de `'nouveautes' | 'etudes' | 'inactifs' | 'planif'` ; `panneaux_deplies` : `[[panneau, cle]]` (`cle_projet`, ou valeur d'`etude`) ; `deplies` : `[parent]` (bloc) ou `[parent, cle_projet]` (projet) ; `tri` : `{}` (Total JH décroissant) ou `{ colonne, sens: 'asc' | 'desc' }`, colonnes `code`, `projet`, `objet_cout`, `effectif` (nominatif seulement), `jh_interne`, `jh_at`, `total`, `derniere_saisie` ; `recherche` : texte saisi, brut.
+- `modeleProjet(donnees, etat, moteur) → modele` :
+
+```
+modele.filtres.cdv : [{ valeur: null | parent, libelle }]        (« Toutes les CDV », « CDV <n> » ou parent)
+modele.filtres.periode, modele.filtres.pole                       (identiques à la Vue Département)
+modele.badge : null | { libelle, couleur }                         (var(--cdv-n), ou fond du groupe comme la Vue CDV)
+modele.indication ; modele.mention_cumul_partiel
+modele.tuiles   : { projets, total_jh, jh_interne, jh_at, nouveautes, etudes, etudes_jh ("X JH"), inactifs, planif }  (textes)
+modele.libelles : { nouveautes }                                   (« Nouveautés — Septembre 2026 » | « Nouveautés »)
+modele.couleurs : { inactifs, planif }                             ('var(--status-critical)' si non nul, null sinon)
+modele.panneaux : { nouveautes, etudes, inactifs, planif }         (null = fermé)
+  nouveautes : { titre, message, groupes: [{ libelle, fond, lignes: [{ cle, code, projet, rattachement, objet_cout, jh, depliable, deplie, collaborateurs }] }] }
+  etudes     : { titre, message, alerte, mois: [AAAA-MM], lignes: [{ cle, libelle, rattachement, jh, objet_cout, depliable, deplie, alerte, collaborateurs }] }
+  inactifs   : { titre, message, lignes: [{ cle, projet, code, objet_cout, rattachement, derniere_saisie, depliable, deplie, collaborateurs }] }
+  planif     : { titre, message, lignes: [{ code, libelle, objet_cout, rattachement, depliable: false }] }
+  collaborateur (nouveautés, inactifs) : { id_collaborateur, nom, pole, total, derniere_saisie }
+  collaborateur (études)               : { id_collaborateur, nom, pole, total, mois: { AAAA-MM: texte } }
+modele.repartitions : { mode: 'classification' | 'projet', nombre, consomme }
+  classification : { titre, series: [{ libelle: 'Hors Socle' | 'PRARCH', valeur, couleur }], legende: [texte, texte] | null, infobulles: [texte, texte], message }
+  projet         : nombre = { titre, barres: [{ cle, libelle: "<code> — <libelle_projet>", valeur, couleur }] } ; consomme = { titre, barres: [{ cle, libelle, jh_interne, jh_at }] }
+modele.projets_actifs_mois : { barres: [{ annee_mois, libelle, hors_socle, prarch }], totaux_affiches }
+modele.consomme_mois       : { barres: [{ annee_mois, libelle, jh_interne, jh_at }], totaux_affiches }
+modele.tableau : { mois, message, alerte, compteur: null | "N projet(s) trouvé(s)", blocs: [bloc] }
+  bloc   : { cle (= parent), libelle, resume ("N projet(s)"), effectif, jh_interne, jh_at, total, fond, texte, deplie, projets: null | [projet] }
+  projet : { cle (= cle_projet), code, projet (= libelle_projet), objet_cout, effectif, classifications: [..], badge_alerte: null | 'Sans saisie' | 'Inactif > 3 mois',
+             couleur_alerte: null | 'var(--status-critical)' | 'var(--status-warning)', jh_interne, jh_at, total, derniere_saisie ("Août 2026" | "—"),
+             segments: { code: [{ texte, surligne }], projet: [{ texte, surligne }] }, depliable, deplie, alerte, collaborateurs: null | [{ id_collaborateur, nom, pole, jh_interne, jh_at, total, mois }] }
+modele.existants : { blocs: [parent], projets: [[parent, cle_projet]] }
+```
+
+`modele.existants` liste les blocs et les couples (bloc, projet) de la sélection CDV, période et pôle, **quel que soit l'affichage** (recherche en cours ou non). La couche DOM s'en sert après chaque rendu pour ne garder dans `etat.deplies` que les dépliages d'éléments qui existent encore (SPEC-0006 section 7, ECR-004 RN-1 et RN-2) : un projet ou un bloc déplié qui sort de la sélection perd son dépliage et revient **replié** s'il réapparaît (test de robustesse dans `robustesse.test.js`). Une recherche ne retire rien d'`existants` : elle n'efface donc aucun dépliage.
+
+Dans les panneaux, une cellule vide vaut `'—'`. `message` d'un panneau sans ligne : « Aucune ligne. » ; `tableau.message` : « Aucun projet pour cette sélection. » ou « Aucun projet trouvé. ». Pendant une recherche, `tableau.blocs` ne contient que les blocs trouvés, `deplie: true`, et leurs seuls projets trouvés.
+
+**Contrôle de cohérence (CA-42).** Le double fausse `groupes[0]` (jamais `total`) des requêtes d'un niveau : `blocs` (`regrouper` contient `parent` sans `cle_projet`, `etude` ni `id_collaborateur`), `etudes` (`etude` sans `id_collaborateur`), `collaborateurs` (`id_collaborateur`). Le total de la sélection vient de `resultat.total` ; le total de la tuile Études, du `resultat.total` d'une requête filtrée sur les valeurs non vides d'`etude` ; le Total JH d'un projet, d'une requête sans `id_collaborateur`.
+
+### Couche DOM (dans `[data-vue-contenu="projet"]`)
+
+| Élément | Sélecteur |
+|---|---|
+| filtres | `select[data-filtre="cdv" \| "periode" \| "pole"]` ; option « toutes / tous » : `value=""` |
+| badge | `[data-badge-cdv]` (absent avec « Toutes les CDV ») |
+| indication, mention de cumul partiel | `[data-indication]`, `[data-mention-cumul]` |
+| tuile | `[data-tuile="projets" \| "total_jh" \| "jh_interne" \| "jh_at" \| "nouveautes" \| "etudes" \| "inactifs" \| "planif"]`, valeur `[data-valeur]`, libellé `[data-libelle]` ; tuile cliquable : clic sur l'élément `[data-tuile]` |
+| panneau ouvert | `[data-panneau="nouveautes" \| "etudes" \| "inactifs" \| "planif"]` (absent ou masqué quand fermé), placé après les tuiles |
+| ligne de panneau | `tr[data-ligne-panneau][data-cle="<cle_projet \| etude>"]` ; chevron `[data-chevron]` ; collaborateur dessous : `tr[data-collaborateur][data-cle="<id>"]` |
+| tableau | en-tête de bloc `[data-niveau="1"][data-cle="<parent>"]` (`aria-expanded`) ; projet `tr[data-niveau="2"][data-cle="<cle_projet>"]` (`aria-expanded`, chevron `[data-chevron]`) ; collaborateur `tr[data-niveau="3"][data-cle="<id>"]` |
+| en-têtes | `tr[data-entete="2"] th[data-colonne="code" \| "projet" \| "objet_cout" \| "effectif" \| "statut" \| "jh_interne" \| "jh_at" \| "total" \| "derniere_saisie"]`, `data-tri` en plus si triable ; collaborateurs : `tr[data-entete="3"]` |
+| boutons | `button[data-action="tout-deplier" \| "tout-replier"]` |
+| recherche | `input[data-recherche]` (attribut `placeholder`), compteur `[data-compteur-recherche]`, partie trouvée `[data-surligne]` |
+| graphiques | `canvas[data-graphique="repartition_nombre" \| "repartition_consomme" \| "projets_actifs_mois" \| "consomme_mois"]` ; en mode classification, libellé unique « Projets », séries « Hors Socle » (`#056B7D`) et « PRARCH » (`#FBAA00`) ; en mode projet, libellés « <code> — <libellé> » |
+
+## Vue OBC (SPEC-0007, ECR-005) — `vue_obc.test.js`, `navigation_obc.test.js`
+
+### Modèle (fonctions pures)
+
+- `etatInitialObc() → { periode: null, pole: null }` ;
+- `modeleObc(donnees, etat, moteur) → modele` ; le référentiel est `donnees.postes_obc`, la base `donnees.indicateurs.base_projection_obc` :
+
+```
+modele.titre                                                   (« État du consommé par OBC — 2026 » | sans année)
+modele.filtres.periode (mois de l'année de référence), modele.filtres.pole
+modele.indication ; modele.mention_cumul_partiel
+modele.tuiles   : { consomme_suivi, budget_total, prevision, ecart, hors_socle }   (textes ; « — » sans base ; écart signé « + »)
+modele.libelles : { prevision }                                ('Prévision au rythme (M/12 mois)' | 'Prévision (1/12 du budget annuel)')
+modele.couleurs : { ecart }                                    ('var(--status-critical)' | 'var(--delta-good)' | null)
+modele.consomme_prevision : { lignes: [{ poste_obc, libelle, consomme, prevision: n | null, couleur }] }
+modele.projection : { message: null | texte, indication, mention_mois_non_publies: null | texte, legende: [4 textes],
+                      piles: [{ poste_obc, libelle, total, segments: [{ libelle, valeur, couleur, infobulle }] (4) }] }
+modele.evolution : { axe: [{ poste_obc, libelle }], series: [{ annee_mois, libelle, couleur, valeurs, infobulles }], etiquettes }
+modele.tableau : { alerte, lignes: [ligne], hors_socle: null | ligne }
+  ligne : { poste_obc, libelle, cellules: [14 textes affichés], couleurs: [14 × couleur | null] }
+```
+
+Couleurs admises dans le modèle : hexadécimale de marque ou variable CSS qui la désigne ; projeté : `color-mix(in srgb, <couleur> 45%, white)` ou sa valeur calculée. Sur le canvas, valeurs hexadécimales.
+
+**Contrôle de cohérence (CA-23).** Le double fausse `groupes[0]` des requêtes dont `regrouper` contient `poste_obc` ; le Total JH de la sélection vient de `resultat.total`.
+
+### Couche DOM (dans `[data-vue-contenu="obc"]`)
+
+| Élément | Sélecteur |
+|---|---|
+| titre | `[data-titre-vue]` |
+| filtres | `select[data-filtre="periode" \| "pole"]` |
+| tuile | `[data-tuile="consomme_suivi" \| "budget_total" \| "prevision" \| "ecart" \| "hors_socle"]`, `[data-valeur]`, `[data-libelle]` |
+| graphiques | `canvas[data-graphique="consomme_vs_prevision" \| "projection" \| "evolution_obc"]` (projection absente avec un mois choisi) ; libellés = libellés des postes ; séries de `projection` : « Interne réel », « Externe (AT) réel », « Interne projeté », « Externe (AT) projeté » ; série « Consommé » de `consomme_vs_prevision` |
+| tableau | `tr[data-poste="<poste_obc>"]` ; section `[data-section="hors_socle"]` ; ni `th[data-tri]` ni chevron |
+
+Messages (disponibilité de la projection, mention des mois non publiés, écart de cohérence) cherchés par leur texte.
+
+## Vue Collaborateur (SPEC-0008, ECR-006) — `vue_collaborateur.test.js`, `navigation_collaborateur.test.js`
+
+### Données
+
+Table embarquée **nominative seulement** : colonne d'affichage `rang_categorie` (entier 1 à 3, non encodé : 1 `Projets`, 2 `Activités projets terminés`, 3 `Autres activités`, calculé en Python). Bloc **nominatif seulement** : clé `categories`, `[{ rang, libelle }]` (les trois catégories exclusives dans l'ordre de leur rang, SRV-007), rendue par `decoder` (`[]` en public ou si absente) ; la fiche montre toujours ces trois tuiles, le libellé lu dans `categorie` primant. `rang_categorie` et `est_prestataire` sont des colonnes requises de la version nominative. `ligne()` de `outils.js` la pose (`RANGS_CATEGORIE[categorie]`, sauf valeur fournie) ; `lignePublique()` la retire. Le JS ne connaît aucun libellé de catégorie : il lit `categorie` et range par `rang_categorie` (les tests utilisent aussi des libellés arbitraires).
+
+### Modèle (fonctions pures)
+
+- `etatInitialCollaborateur() → { collaborateur: null, periode: null, panneaux: [], deplies: [], provenance: null }` ;
+  `collaborateur` : `null` ou un `id_collaborateur` ; `panneaux` : rangs ouverts (`1 | 2 | 3`) ; `deplies` : `parent` des blocs dépliés ; `provenance` : `null | 'prestataire'` (fiche ouverte depuis la Vue Prestataire).
+- `modeleCollaborateur(donnees, etat, moteur) → modele` :
+
+```
+modele.filtres.collaborateur : [{ valeur: null | id_collaborateur, libelle }]  (« — Choisir un collaborateur — » d'abord ; homonymes : « Nom (id) »)
+modele.filtres.periode                                              (identique à la Vue Département)
+modele.indication ; modele.message : null | « Choisissez un collaborateur dans la liste. »
+modele.retour_prestataire : bool                                    (provenance 'prestataire')
+— sans collaborateur choisi, les clés suivantes valent null —
+modele.tuiles     : { total_jh, jh_interne, jh_at, part_at }        (textes)
+modele.categories : [{ rang, libelle (= categorie), valeur ("N • X JH"), ouvert, panneau: null | panneau }]   (3 entrées, ordre rang)
+  panneau (catégorie dont les lignes ont est_projet vrai) : { titre, message, alerte, mois: [AAAA-MM],
+           groupes: [{ libelle ("CDV <n>" | parent | "plusieurs"), fond, lignes: [{ cle (= cle_projet), code, projet, total, mois }] }] }
+  panneau (autres) : { titre, message, alerte, mois, lignes: [{ cle (= activite), activite, regroupement, total, mois }] }
+modele.evolution   : { barres: [{ annee_mois, libelle, jh_interne, jh_at }], totaux_affiches }
+modele.parents     : { barres: [{ parent, jh_interne, jh_at }] }
+modele.repartition : { parts: [{ rang, libelle, total, etiquette, couleur }], total }   (couleurs 'var(--rose-vif)', 'var(--taupe)', 'var(--bleu-acier)')
+modele.tableau     : { mois, message, alerte, blocs: [{ cle (= parent), libelle, resume ("X JH (Y int. / Z AT)"), jh_interne, jh_at, total,
+                       fond, texte, deplie, alerte, activites: null | [{ cle, activite, objet_cout, jh_interne, jh_at, total, mois }] }] }
+```
+
+`total`, `jh_*` : nombres ; cellules de `mois` : textes (« – » sans JH). `fond` / `texte` d'un bloc : ceux du bloc de même `parent` dans la Vue CDV.
+
+**Contrôle de cohérence (CA-17).** Le double fausse `groupes[0]` des requêtes d'un niveau : `panneau` (requête **filtrée sur `rang_categorie`** et avec `regrouper`) ; `activites` (`regrouper` contient `activite`, sans filtre `rang_categorie`) ; `blocs` (`regrouper` contient `parent`, sans `activite` ni `cle_projet`). Le X d'une tuile vient de `resultat.total` (ou d'une autre requête que celle des lignes du panneau) ; le Total JH de la sélection de `resultat.total` ; le total d'un bloc de la requête des blocs.
+
+### Couche DOM (dans `[data-vue-contenu="collaborateur"]`)
+
+| Élément | Sélecteur |
+|---|---|
+| filtres | `select[data-filtre="collaborateur"]` (option initiale `value=""`, autres `value="<id_collaborateur>"`), `select[data-filtre="periode"]` ; aucun autre `[data-filtre]`, ni `input` |
+| indication | `[data-indication]` |
+| tuile | `[data-tuile="total_jh" \| "jh_interne" \| "jh_at" \| "part_at"] [data-valeur]` |
+| tuile de catégorie | `[data-categorie="<rang>"]` (clic : ouvre / ferme), `[data-libelle]`, `[data-valeur]` |
+| panneau | `[data-panneau="<rang>"]` (absent ou masqué quand fermé), après les tuiles ; lignes `tr[data-ligne-panneau]` |
+| graphiques | `canvas[data-graphique="evolution_collaborateur" \| "parents_collaborateur" \| "categories_collaborateur"]` (aucun sans collaborateur choisi) |
+| détail | en-tête de bloc `[data-niveau="1"][data-cle="<parent>"]` (`aria-expanded`), activité `tr[data-niveau="2"][data-cle="<activite>"]` |
+| retour | `button[data-action="retour-prestataire"]`, texte « ← Retour à la vue Prestataire » |
+
+Sans collaborateur choisi, la vue ne contient ni `[data-tuile]`, ni `[data-categorie]`, ni `canvas`, ni `table`/`tr`.
+
+## Vue Prestataire (SPEC-0009, ECR-007) — `vue_prestataire.test.js`, `navigation_prestataire.test.js`
+
+### Modèle (fonctions pures)
+
+- `etatInitialPrestataire() → { periode: null, pole: null, regroupements: 'tous', tri: {} }` ;
+  `regroupements` : `'tous' | 'cdv' | 'hors_cdv'` ; `tri` : `{}` (JH décroissant) ou `{ colonne: 'nom' | 'pole' | 'projets' | 'total', sens: 'asc' | 'desc' }`.
+- `modelePrestataire(donnees, etat, moteur) → modele` :
+
+```
+modele.filtres.periode, modele.filtres.pole                       (identiques à la Vue Département)
+modele.indication
+modele.tuiles : { prestataires, total_jh, projets_suivis ("N • X JH"), part_departement }   (textes)
+modele.parents     : { barres: [{ parent, total, couleur }] }      (une série ; couleur du parent comme le fond des blocs de la Vue CDV)
+modele.groupes     : forme et valeurs de modeleDepartement(...).groupes sur les seules lignes de la sélection
+modele.repartition : forme de modeleCollaborateur(...).repartition
+modele.evolution   : { barres: [{ annee_mois, libelle, jh_interne, jh_at }], totaux_affiches }
+modele.detail      : { message, alerte, lignes: [{ id_collaborateur, nom, pole ("A.5.2.1, A.5.10.0"), rattachement ("CDV <n>" | parent | "—"), projets: n, total: n }] }
+modele.croisement  : { message, lignes: [{ cle (= cle_projet), code, projet, rattachement, total: n, jh_prestataires: n, part (texte) }] }
+```
+
+**Contrôle de cohérence (CA-19).** Le double fausse `groupes[0]` des requêtes dont `regrouper` contient `id_collaborateur` ; la tuile Total JH vient de `resultat.total`.
+
+### Couche DOM (dans `[data-vue-contenu="prestataire"]`)
+
+| Élément | Sélecteur |
+|---|---|
+| filtres | `select[data-filtre="periode" \| "pole"]` ; `button[data-regroupements="tous" \| "cdv" \| "hors_cdv"]` (`aria-pressed`) |
+| tuile | `[data-tuile="prestataires" \| "total_jh" \| "projets_suivis" \| "part_departement"]`, `[data-valeur]`, `[data-libelle]` ; non cliquables |
+| graphiques | `canvas[data-graphique="parents_prestataire" \| "groupes_prestataire" \| "categories_prestataire" \| "evolution_prestataire"]` |
+| détail | `[data-section="detail_prestataires"]` ; ligne `tr[data-prestataire="<id>"]` ; cellules `td[data-colonne="nom" \| "pole" \| "rattachement" \| "projets" \| "total"]` ; en-têtes `th[data-colonne=…]`, `data-tri` en plus pour `nom`, `pole`, `projets`, `total` |
+| lien vers la fiche | `[data-ouvrir-fiche="<id>"]` dans la cellule `nom`, attribut `title` ; la cellule se termine par « → » |
+| croisement | `[data-section="croisement"]` ; ligne `tr[data-projet="<cle_projet>"]` ; cellules `td[data-colonne="code" \| "projet" \| "rattachement" \| "total" \| "jh_prestataires" \| "part"]` (`title` sur `projet` et `rattachement`) ; en-têtes `th[data-colonne]`, sans `data-tri` |
+
+## Ouverture d'une vue depuis une autre vue (ECR-001 RN-6, ECR-002 RN-10, ECR-007 RN-4, ECR-006 RN-8)
+
+- Déclencheurs : clic sur une ligne du classement (`[data-section="classement"] tr[data-collaborateur]`, la ligne entière) ; clic sur `[data-ouvrir-fiche]` ; clic sur `button[data-action="retour-prestataire"]`. Version nominative seulement.
+- Effet observé : l'entrée de la vue cible porte `aria-current="page"`, la vue d'origine est masquée et garde son état ; la Vue Collaborateur reçoit `collaborateur` et `periode` de la vue d'origine et garde ses panneaux et dépliages ; `provenance` vaut `'prestataire'` depuis la Vue Prestataire, `null` sinon (ou après le choix d'un collaborateur dans la liste). Les lignes de niveau 3 des autres vues n'ouvrent rien.
+- **Double de construction** : `demarrer(document, { …, constructeursVues })` accepte un objet facultatif `{ collaborateur?, prestataire? }` dont chaque fonction remplace celle qui construit la vue (appelée à sa première ouverture, par la navigation ou depuis une autre vue, avec `(document, donnees, dependances)`). Les tests de SPEC-0008 CA-2 et SPEC-0009 CA-2 s'en servent pour vérifier qu'en version publique elle n'est jamais appelée ; un double qui lève fait passer la page en « données illisibles » (ECR-001 RN-5).
