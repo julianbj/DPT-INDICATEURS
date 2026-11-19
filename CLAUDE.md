@@ -11,6 +11,7 @@ Briques structurantes :
 - Livrable : un fichier HTML unique et autonome par version, nominative et publique (ADR-0003).
 - Version publique agrégée : petits pôles regroupés (k = 3 par pôle et par mois), scan anti-fuite bloquant par mot entier (ADR-0004).
 - Tests de l'affichage : fonctions pures et faux DOM écrit à la main sous `node --test`, sans npm (ADR-0005).
+- Exports : image et Excel dans le navigateur sans bibliothèque ; présentation PowerPoint (python-pptx, graphiques natifs) et exports individuels en Python, sur données publiques scannées (ADR-0007).
 <!-- Ajoute « brique (ADR-NNNN) » ci-dessus à chaque ADR accepté : runtime, framework web, base de données, sérialisation, erreurs, observabilité. -->
 
 - Toute brique structurante absente de cette liste demande un ADR (agent `architect`) avant d'être ajoutée.

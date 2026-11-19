@@ -35,7 +35,7 @@ Toutes les données affichées sont calculées par SRV-011 (moteur d'agrégation
 | `repartition_groupes` | Répartition par groupe d'activité | camembert : une part par groupe de total non nul, puis « Non classé » ; étiquette valeur et pourcentage, masquée sous 3 % ; total sous le graphique | — | affichage | regroupement sur `groupe_activite` | — |
 | `repartition_parents` | Répartition par regroupement (Parent) | barres horizontales empilées JH interne / JH AT, une par `parent` de total non nul, ordre `ordre_parent` | — | affichage | regroupement sur `parent` ; ordre calculé par SRV-007 | — |
 | `evolution` | Évolution mensuelle | barres verticales empilées JH interne / JH AT par `annee_mois`, total au sommet (masqué au-delà de 12 barres) ; filtré par pôle seulement | — | affichage | regroupement sur `annee_mois` | — |
-| `detail_regroupement` | Détail par regroupement (Parent) | tableau à trois niveaux (regroupement, activité, collaborateur), lignes de total nul omises à chaque niveau, colonnes de mois : voir [SPEC-0004](../specs/0004-vue-departement.md), section 6 | — | affichage | regroupement sur `regroupement_departement` (calculé par SRV-007), puis `activite`, puis `id_collaborateur` | — |
+| `detail_regroupement` | Détail par regroupement (Parent) | tableau à trois niveaux (regroupement, activité, collaborateur), lignes de total nul omises à chaque niveau ; les lignes de collaborateur n'ouvrent pas la fiche (seul le classement l'ouvre, RN-10) ; colonnes de mois : voir [SPEC-0004](../specs/0004-vue-departement.md), section 6 | — | affichage | regroupement sur `regroupement_departement` (calculé par SRV-007), puis `activite`, puis `id_collaborateur` | — |
 | `classement` | Classement des collaborateurs | tableau : Collaborateur, JH interne, JH AT, Total JH, barre de répartition ; version nominative seulement | — | affichage | regroupement sur `id_collaborateur` ; nom affiché : `nom` de la saisie la plus récente du collaborateur ([SPEC-0004](../specs/0004-vue-departement.md), section 8) | — |
 
 | Action | Disponible si | Déclenche | Suite |
@@ -48,7 +48,7 @@ Toutes les données affichées sont calculées par SRV-011 (moteur d'agrégation
 | Cliquer un en-tête de colonne triable | niveau 2 ou 3 déplié | — | RN-5 |
 | Cliquer une barre de « Répartition par regroupement » | — | — | RN-6 ou RN-7 |
 | Cliquer une entrée de légende d'un graphique | — | — | RN-8 |
-| Cliquer une ligne du classement | version nominative | — | RN-9 |
+| Cliquer une ligne du classement | version nominative | ouverture de la Vue Collaborateur ([ECR-001](ECR-001-coquille-du-site.md) RN-6) | RN-10 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
@@ -64,10 +64,12 @@ Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
 | **RN-6** | Clic sur une barre | la ligne de même `regroupement_departement` existe dans le tableau | reste sur la vue ; la ligne se déplie si elle ne l'était pas, défile jusqu'à être visible et reste surlignée 2,6 secondes ou jusqu'au clic suivant |
 | **RN-7** | Clic sur une barre | la ligne n'existe pas avec les filtres actifs | reste sur la vue ; message temporaire « Cette ligne n'est pas visible avec les filtres actuels. » |
 | **RN-8** | Clic sur une entrée de légende | — | reste sur la vue ; la série ou la part correspondante est masquée ou réaffichée dans ce graphique ; tuiles et tableau inchangés |
-| **RN-9** | Clic sur une ligne du classement | — | reste sur la vue, sans effet (la Vue Collaborateur n'est pas encore livrée) |
+| ~~**RN-9**~~ | ~~Clic sur une ligne du classement~~ | ~~—~~ | ~~reste sur la vue, sans effet (la Vue Collaborateur n'est pas encore livrée)~~ ; retirée par [SPEC-0008](../specs/0008-vue-collaborateur.md), remplacée par RN-10 |
+| **RN-10** | Clic sur une ligne du classement | version nominative | Vue Collaborateur ([ECR-006](ECR-006-vue-collaborateur.md) RN-6), qui devient la vue active : le collaborateur de la ligne (`id_collaborateur`) y est choisi, avec la période choisie dans la Vue Département ; les filtres, dépliages et tris de la Vue Département sont conservés pour le retour ([ECR-001](ECR-001-coquille-du-site.md) RN-2) |
 
 ## Historique
 | Spec | Changement |
 |---|---|
 | [SPEC-0004](../specs/0004-vue-departement.md) | Création |
 | [SPEC-0004](../specs/0004-vue-departement.md) | Révision du 2026-11-13 : activités de total nul omises au niveau 2 ; filtre Période public limité aux mois publiés ([ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md)) |
+| [SPEC-0008](../specs/0008-vue-collaborateur.md) | Lignes du classement cliquables : elles ouvrent la fiche du collaborateur dans la Vue Collaborateur ; RN-9 retirée, remplacée par RN-10 ; les lignes de collaborateur du tableau (niveau 3) n'ouvrent pas la fiche |
