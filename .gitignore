@@ -38,6 +38,7 @@ htmlcov/
 *.xlsx
 *.xlsm
 *.pptx
+*_NOMINATIF.*
 *.zip
 import_*/
 Export_*/

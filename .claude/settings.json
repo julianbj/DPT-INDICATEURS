@@ -60,6 +60,8 @@
       "Read(./import_*/**)",
       "Read(./Export_*/**)",
       "Read(./sortie/**)",
+      "Read(./**/*.pptx)",
+      "Read(./**/*_NOMINATIF.*)",
       "Read(./**/*.xlsx)",
       "Read(./**/*.xlsm)",
       "Read(./config/bascules_pole.toml)",
