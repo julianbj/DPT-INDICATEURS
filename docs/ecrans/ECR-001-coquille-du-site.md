@@ -19,6 +19,16 @@ statut: actif
   - **table vide** : la coquille s'affiche normalement, avec la période « aucune donnée » ; chaque vue affiche son propre état vide.
 - **Thème** : il suit le réglage clair ou sombre du système (`prefers-color-scheme`), sans bouton de bascule ; les 16 couleurs de marque et la palette CDV ne changent pas d'un thème à l'autre.
 - **Navigation** : seules les vues livrées y figurent, sans entrée désactivée. Les vues nominatives (Collaborateur, Prestataire) ne figurent que dans la version nominative. Dans la version publique, elles n'ont ni entrée de navigation, ni élément construit, ni donnée ; leur code d'affichage, unique ([ADR-0003](../decisions/0003-livrable-fichier-html-unique.md)), y est présent mais jamais exécuté. Chaque vue a ses propres filtres ; la coquille n'en porte aucun. Une vue peut en ouvrir une autre en lui transmettant un état (RN-6), dans la version nominative seulement.
+- **Exports** (communs à toutes les vues, [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md)) : la coquille ne porte aucun bouton d'export, mais elle fixe les règles communes aux boutons que portent les vues :
+  - chaque carte de graphique porte, dans son en-tête, « Télécharger » (⭳, infobulle « Télécharger l'image (PNG) ») et « Copier » (⧉, infobulle « Copier l'image ») ; chaque tableau « Détail… » et chaque panneau de tuile cliquable ouvert porte « Exporter en Excel », au même emplacement ;
+  - nom des fichiers : `<titre>_<filtres>_<AAAA-MM-JJ>[_NOMINATIF].<png|xlsx>` ([SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md), section 5), date du jour lue sur l'horloge de la page ; `_NOMINATIF` dans la seule version nominative ; un libellé de filtre vide après normalisation est omis (jamais de `__`, ni de `_` ou `-` en tête) ; dans la Vue Collaborateur, le nom du collaborateur choisi figure dans le nom ;
+  - image d'un graphique, version nominative : la mention « NOMINATIF — usage interne » est dessinée dans l'image, téléchargée ou copiée ; aucune mention en version publique ;
+  - « Copier » écrit dans le presse-papiers sans jamais le lire ; il est présent dans les deux versions ;
+  - lignes d'en-tête de l'Excel : en version nominative, « NOMINATIF — usage interne » ; puis, dans les deux versions, une ligne de contexte « <titre> — <filtres> — données de <Mois AAAA> à <Mois AAAA> — page générée le JJ/MM/AAAA à HH:MM », tirée de `periode` et `date_generation` ; puis les en-têtes de colonnes ;
+  - messages temporaires, affichés 2,6 secondes près de l'élément exporté : « Image copiée. », « Copie impossible dans ce navigateur : utilisez Télécharger. », « L'export a échoué. » ;
+  - le classement des collaborateurs ([ECR-002](ECR-002-vue-departement.md)) et le croisement prestataire × projet ([ECR-007](ECR-007-vue-prestataire.md)) n'ont pas de bouton d'export ;
+  - un export ne modifie jamais l'état de la vue ni la vue active, et une erreur d'export n'amène jamais l'état « données illisibles » ;
+  - version publique : seuls existent les boutons des vues publiques, sur leurs données agrégées.
 
 | Donnée | Libellé | Type et format | Obligatoire | Mode | Source ou destination | Contrôles |
 |---|---|---|---|---|---|---|
@@ -36,6 +46,9 @@ statut: actif
 | Ouverture de la page | — | SRV-012 (décodage), puis premier rendu de la vue initiale | RN-1, RN-3, RN-4 ou RN-5 |
 | Cliquer une entrée de navigation | données décodées | affichage de la vue ; à sa première ouverture, sa construction et son premier rendu | RN-2 ou RN-5 |
 | Ouvrir une vue depuis une autre vue (classement de la Vue Département, nom d'un prestataire, bouton de retour) | version nominative | affichage de la vue cible avec l'état transmis ; à sa première ouverture, sa construction et son premier rendu | RN-6 ou RN-5 |
+| Cliquer « Télécharger » sur un graphique (toute vue) | graphique affiché | SRV-013 | RN-7 ou RN-11 |
+| Cliquer « Copier » sur un graphique (toute vue) | graphique affiché | SRV-013 | RN-8, RN-9 ou RN-11 |
+| Cliquer « Exporter en Excel » sur un tableau « Détail… » ou un panneau ouvert (toute vue) | tableau ou panneau affiché | SRV-014 | RN-10 ou RN-11 |
 
 ## Contrôles de surface
 Aucun : la coquille ne comporte aucune saisie.
@@ -51,6 +64,11 @@ Tous les départs de cet écran, y compris les erreurs. Il n'y a ni retour, ni a
 | **RN-4** | Ouverture de la page | JavaScript désactivé | reste sur la coquille, avec le message `<noscript>` |
 | **RN-5** | Ouverture de la page, ou première ouverture d'une vue après le démarrage (par exemple premier clic sur « Vue CDV ») | données décodées, mais une erreur survient pendant la construction ou le premier rendu de la vue | la page entière passe dans l'état « données illisibles » : reste sur la coquille, avec le même message d'état que RN-3 à la place de toutes les vues, y compris la vue déjà affichée ; aucune vue, même partielle, n'est laissée ; le sous-titre n'affiche plus « Chargement des données… » ([SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md) CA-82) |
 | **RN-6** | Ouverture d'une vue depuis une autre vue : clic sur une ligne du classement de la Vue Département ([ECR-002](ECR-002-vue-departement.md) RN-10), sur le nom d'un prestataire ([ECR-007](ECR-007-vue-prestataire.md) RN-4) ou sur « ← Retour à la vue Prestataire » ([ECR-006](ECR-006-vue-collaborateur.md) RN-8) | version nominative ; aucune erreur à la construction ni au premier rendu de la vue cible | la vue cible, dont l'entrée devient l'entrée active, comme par RN-2. Elle reçoit l'état transmis par la vue d'origine (collaborateur et période pour la Vue Collaborateur) et garde le reste de son état. La vue d'origine garde le sien. Une erreur à la construction ou au premier rendu mène à RN-5 |
+| **RN-7** | Clic sur « Télécharger » d'un graphique | l'image est produite | reste sur la vue, dans le même état ; le navigateur reçoit le PNG sous le nom des exports ([SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) CA-7) |
+| **RN-8** | Clic sur « Copier » d'un graphique | presse-papiers disponible et écriture acceptée | reste sur la vue, dans le même état ; le PNG est dans le presse-papiers ; message temporaire « Image copiée. » ; aucun téléchargement |
+| **RN-9** | Clic sur « Copier » d'un graphique | `navigator.clipboard.write` ou `ClipboardItem` absent, ou écriture refusée par le navigateur | reste sur la vue, dans le même état ; message temporaire « Copie impossible dans ce navigateur : utilisez Télécharger. » ; aucun téléchargement ; « Télécharger » reste disponible |
+| **RN-10** | Clic sur « Exporter en Excel » | le classeur est écrit | reste sur la vue, dans le même état (dépliages, tris, recherche, panneaux) ; le navigateur reçoit le `.xlsx` sous le nom des exports |
+| **RN-11** | Clic sur un bouton d'export | la production de l'image ou l'écriture du classeur échoue | reste sur la vue, contenu et graphiques inchangés ; message temporaire « L'export a échoué. » ; la page ne passe pas dans l'état « données illisibles » (pas de RN-5) |
 
 ## Historique
 | Spec | Changement |
@@ -64,3 +82,5 @@ Tous les départs de cet écran, y compris les erreurs. Il n'y a ni retour, ni a
 | [SPEC-0007](../specs/0007-vue-obc.md) | Donnée `vues` : quatrième entrée « Vue OBC », après « Vue Projet » ; la vue initiale reste la Vue Département |
 | [SPEC-0008](../specs/0008-vue-collaborateur.md) | Donnée `vues` : cinquième entrée « Vue Collaborateur », après « Vue OBC », dans la version nominative seulement ; RN-6 : ouverture d'une vue depuis une autre vue ; Navigation : code des vues nominatives présent mais jamais exécuté dans la version publique |
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Donnée `vues` : sixième entrée « Vue Prestataire », après « Vue Collaborateur », dans la version nominative seulement ; RN-6 étendue au nom d'un prestataire et au bouton de retour |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Section « Exports » : règles communes des boutons d'export des vues (emplacement, nom des fichiers, `_NOMINATIF`, lignes d'en-tête de l'Excel dont la ligne de contexte, messages) ; actions d'export ; RN-7 à RN-11 |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Décisions de sécurité du 2026-11-19 (modèle de menaces, n° 9, 10, 12) : mention « NOMINATIF — usage interne » dessinée dans l'image en version nominative ; « Copier » gardé dans les deux versions, en écriture seule ; libellé de filtre vide omis du nom ; nom du collaborateur ou du prestataire choisi gardé dans le nom |

@@ -49,6 +49,9 @@ Les données affichées sont calculées par SRV-011 (moteur d'agrégation) sur l
 | Cliquer une entrée de légende d'un graphique | un collaborateur est choisi | — | RN-5 |
 | Arrivée depuis une autre vue (ligne du classement de la Vue Département, nom d'un prestataire de la Vue Prestataire) | version nominative | SRV-011 | RN-6 |
 | Cliquer « ← Retour à la vue Prestataire » | bouton affiché | ouverture de la Vue Prestataire ([ECR-001](ECR-001-coquille-du-site.md) RN-6) | RN-8 |
+| Cliquer « Télécharger » ou « Copier » sur Évolution mensuelle, Répartition par regroupement (Parent) ou Répartition Projets / Activités projets terminés / Autres activités | un collaborateur est choisi | SRV-013 ; le nom du collaborateur choisi entre dans le nom du fichier, suffixé `_NOMINATIF` | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détail par regroupement (Parent) » | un collaborateur est choisi | SRV-014 (niveau visible : en-têtes de bloc, activités des blocs dépliés) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » dans l'en-tête d'un panneau ouvert (Projets, Activités projets terminés, Autres activités) | panneau ouvert | SRV-014 (liste complète, premier niveau ; colonne « Rattachement » ajoutée en tête pour Projets) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
@@ -71,3 +74,4 @@ Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
 | [SPEC-0008](../specs/0008-vue-collaborateur.md) | Création |
 | [SPEC-0008](../specs/0008-vue-collaborateur.md) | Décisions de l'utilisateur intégrées (2026-11-17) : liste de choix native sans champ de recherche ; ni filtre pôle ni filtre regroupements ; accès limité à la liste, au classement de la Vue Département et à la Vue Prestataire ; code présent mais jamais exécuté dans la page publique |
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Arrivée depuis la Vue Prestataire (RN-6 étendue) ; donnée `retour_prestataire` et règle RN-8 (retour à la Vue Prestataire) ; RN-1 et RN-7 : le bouton de retour disparaît au choix d'un autre collaborateur |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les trois graphiques, « Exporter en Excel » sur le détail et dans l'en-tête des trois panneaux, affichés seulement quand un collaborateur est choisi ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |

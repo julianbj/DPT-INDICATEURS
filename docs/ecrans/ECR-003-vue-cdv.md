@@ -49,6 +49,8 @@ Toutes les données affichées sont calculées par SRV-011 (moteur d'agrégation
 | Cliquer une entrée de légende d'un graphique | — | — | RN-8 |
 | Cliquer une barre du graphique JH par CDV | — | — | RN-9 |
 | Cliquer un en-tête de colonne triable | niveau 2 ou 3 déplié | — | RN-10 |
+| Cliquer « Télécharger » ou « Copier » sur JH par CDV, Répartition des JH entre les 9 CDV, Focus CDV 8 ou Évolution des CDV | — | SRV-013 | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détail par CDV » | — | SRV-014 (niveau visible : en-têtes de bloc, activités des blocs dépliés et, en version nominative, collaborateurs des activités dépliées) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans saisie libre.
@@ -71,3 +73,4 @@ Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans 
 | Spec | Changement |
 |---|---|
 | [SPEC-0005](../specs/0005-vue-cdv.md) | Création |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les quatre graphiques, « Exporter en Excel » sur le détail ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |

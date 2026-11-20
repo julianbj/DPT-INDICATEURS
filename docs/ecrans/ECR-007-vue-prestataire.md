@@ -47,6 +47,8 @@ Les données affichées sont calculées par SRV-011 (moteur d'agrégation) sur l
 | Cliquer un en-tête triable du détail | — | — | RN-3 |
 | Cliquer le nom d'un prestataire | — | ouverture de la Vue Collaborateur ([ECR-001](ECR-001-coquille-du-site.md) RN-6) | RN-4 |
 | Cliquer une entrée de légende d'un graphique | — | — | RN-5 |
+| Cliquer « Télécharger » ou « Copier » sur Répartition par regroupement, Répartition par groupe d'activité, Répartition Projets / Activités projets terminés / Autres activités ou Évolution mensuelle | — | SRV-013 | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détail par prestataire » | — | SRV-014 (un niveau, nom affiché sans la flèche « → ») | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans saisie libre.
@@ -65,3 +67,4 @@ Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans 
 |---|---|
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Création |
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Décisions de l'utilisateur intégrées (2026-11-17) : libellés confirmés ; nom affiché tel quel ; code présent mais jamais exécuté dans la page publique |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les quatre graphiques, « Exporter en Excel » sur le détail par prestataire (le croisement n'en a pas) ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |

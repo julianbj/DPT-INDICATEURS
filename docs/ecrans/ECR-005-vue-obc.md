@@ -41,6 +41,8 @@ Les sommes sont calculées par SRV-011 (moteur d'agrégation) sur les lignes de 
 | Choisir une période | — | SRV-011 | RN-1 |
 | Choisir un pôle | — | SRV-011 | RN-2 |
 | Cliquer une entrée de légende d'un graphique | — | — | RN-3 |
+| Cliquer « Télécharger » ou « Copier » sur Consommé vs prévision, Projection à l'année ou Évolution mensuelle des OBC | graphique affiché (la projection seulement en cumul) | SRV-013 | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détail par objet de coût » | — | SRV-014 (14 colonnes, postes puis section « Projets hors socle ») | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes de choix fermés, sans saisie libre.
@@ -56,3 +58,4 @@ Aucun : la vue ne comporte que des listes de choix fermés, sans saisie libre.
 | Spec | Changement |
 |---|---|
 | [SPEC-0007](../specs/0007-vue-obc.md) | Création |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les trois graphiques (la projection seulement quand elle est affichée), « Exporter en Excel » sur le détail ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |

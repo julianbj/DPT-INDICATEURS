@@ -58,6 +58,9 @@ Les données affichées sont calculées par SRV-011 (moteur d'agrégation) sur l
 | Cliquer une ligne projet | version nominative | SRV-011 (collaborateurs) | RN-9 |
 | Cliquer un en-tête de colonne triable | bloc déplié | — | RN-10 |
 | Cliquer une entrée de légende d'un graphique | — | — | RN-11 |
+| Cliquer « Télécharger » ou « Copier » sur Répartition du nombre de projets, Répartition du consommé, Nombre de projets actifs par mois ou Consommé projets par mois | — | SRV-013 | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détails des projets » | — | SRV-014 (niveau visible : en-têtes de bloc, projets des blocs dépliés ou trouvés par la recherche et, en version nominative, collaborateurs des projets dépliés) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » dans l'en-tête d'un panneau ouvert (Nouveautés, Études distinctes, Inactifs depuis 3 mois+, Sans aucune saisie (planif)) | panneau ouvert | SRV-014 (liste complète ; collaborateurs de chaque étude en version nominative pour Études distinctes, premier niveau seul pour les autres panneaux) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : le champ de recherche accepte tout texte et ne fait que filtrer l'affichage ; les autres éléments sont des listes et des boutons de choix fermés.
@@ -81,3 +84,4 @@ Aucun : le champ de recherche accepte tout texte et ne fait que filtrer l'affich
 | Spec | Changement |
 |---|---|
 | [SPEC-0006](../specs/0006-vue-projet.md) | Création |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les quatre graphiques, « Exporter en Excel » sur le détail et dans l'en-tête des quatre panneaux ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |

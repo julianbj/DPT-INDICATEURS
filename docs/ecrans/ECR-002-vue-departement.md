@@ -49,6 +49,8 @@ Toutes les données affichées sont calculées par SRV-011 (moteur d'agrégation
 | Cliquer une barre de « Répartition par regroupement » | — | — | RN-6 ou RN-7 |
 | Cliquer une entrée de légende d'un graphique | — | — | RN-8 |
 | Cliquer une ligne du classement | version nominative | ouverture de la Vue Collaborateur ([ECR-001](ECR-001-coquille-du-site.md) RN-6) | RN-10 |
+| Cliquer « Télécharger » ou « Copier » sur Répartition par groupe d'activité, Répartition par regroupement (Parent) ou Évolution mensuelle | — | SRV-013 | [ECR-001](ECR-001-coquille-du-site.md) RN-7, ECR-001 RN-8, ECR-001 RN-9 ou ECR-001 RN-11 |
+| Cliquer « Exporter en Excel » sur « Détail par regroupement (Parent) » | — | SRV-014 (niveau visible : regroupements, activités et, en version nominative, collaborateurs dépliés) | [ECR-001](ECR-001-coquille-du-site.md) RN-10 ou ECR-001 RN-11 |
 
 ## Contrôles de surface
 Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
@@ -73,3 +75,4 @@ Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
 | [SPEC-0004](../specs/0004-vue-departement.md) | Création |
 | [SPEC-0004](../specs/0004-vue-departement.md) | Révision du 2026-11-13 : activités de total nul omises au niveau 2 ; filtre Période public limité aux mois publiés ([ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md)) |
 | [SPEC-0008](../specs/0008-vue-collaborateur.md) | Lignes du classement cliquables : elles ouvrent la fiche du collaborateur dans la Vue Collaborateur ; RN-9 retirée, remplacée par RN-10 ; les lignes de collaborateur du tableau (niveau 3) n'ouvrent pas la fiche |
+| [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les trois graphiques, « Exporter en Excel » sur le tableau ; le classement n'a pas de bouton d'export ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |
