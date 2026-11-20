@@ -217,6 +217,51 @@ autre vue »).
     Bloc public inchangé (liste figée par les tests) : clés version, meta, table, effectifs, indicateurs,
         budget_obc, postes_obc ; colonnes de la table : les 16 champs de `LignePublique` et les six colonnes
         d'affichage de SPEC-0006 ; ni `rang_categorie`, ni `est_prestataire`.
+
+---------------------------------------------------------------------------------------------------------
+SPEC-0011 (présentation PowerPoint du mois, SRV-015 à SRV-017) : interface attendue par
+`test_spec_0011_*.py` (aides : `tests/fabriques_presentation.py`).
+
+`indicateurs.presentation` — commande `python -m indicateurs.presentation` (le module se lance par
+`python -m`), tâche `mise run presentation` :
+    uv run python -m indicateurs.presentation --racine . --bascules config/bascules_pole.toml
+    main(argv: Sequence[str] | None = None, *, maintenant: datetime | None = None) -> int
+        Mêmes conventions que `indicateurs.commande.main` : `--racine`, `--bascules` (mêmes défauts),
+        `--sortie <dossier>` réservée aux tests (défaut `<racine>/sortie`), plus `--mois AAAA-MM` (défaut : dernier
+        mois publié) et `--cumul` (drapeau). Rapport sur `sys.stdout`, erreurs sur `sys.stderr` préfixées
+        « Erreur : » comme `generer` (même texte pour une erreur de source, d'égalité des totaux ou de cohérence
+        des indicateurs publics) ; code 0 si le fichier est écrit, 1 sinon ; jamais de trace Python.
+        Messages de refus du mois : ceux de la spec, section 1, mot pour mot.
+        Fichier : `<sortie>/public/Presentation_Departement_<AAAA-MM>[_cumul].pptx`.
+    composer(...) -> bytes
+        SRV-015 : le `.pptx` complet en mémoire. La commande l'appelle par attribut du module
+        (`composer(...)` dans `indicateurs.presentation`, résolu à l'appel), puis passe **ces octets** au scan
+        (SRV-016) et à la liste d'autorisation des parties, et écrit **ces octets** : les tests l'enveloppent
+        pour altérer le fichier produit (doubles de CA-36, CA-44 à CA-46). Arguments libres.
+    Données publiques : `publique.composer_publique`, `publique.controler_egalite` et `publique.indicateurs_publics`
+        appelées par attribut de module, comme dans `livrables.preparer` (les tests les faussent).
+    Couleurs : lues à l'appel dans `indicateurs.livrables.DOSSIER_SITE / "style.css"` (les tests remplacent
+        `DOSSIER_SITE` par une copie modifiée, CA-25).
+    Exceptions du scan : `<racine>/config/exceptions_antifuite.toml`, comme `generer`.
+    Écriture : `tempfile.mkstemp(dir=<sortie>/public)` puis `os.replace`, appelés par attribut de module (les
+        tests les remplacent) ; droits 0644 sous POSIX ; message d'échec citant le dossier.
+    Message d'arrêt du scan : le type de correspondance (« nom complet », « mot d'un nom », « identifiant »,
+        « trigramme ») et la zone, avec ces mots : « diapositive <n> » ; « notes » ; « graphique » ;
+        « classeur embarqué » ; « propriétés du document » ; « texte de remplacement ». Jamais le terme.
+    Rapport : le mois (`AAAA-MM`), le mode (« isolé » ou « cumul »), le chemin du fichier écrit, sa taille en
+        octets (entier sans séparateur) et son SHA-256 (hexadécimal minuscule) ; puis, sur des lignes qui
+        contiennent « exception », le nombre d'entrées et le SHA-256 du fichier d'exceptions ; enfin une ligne qui
+        contient « neutralisée » et le nombre de correspondances neutralisées.
+    Structure du `.pptx`, telle que les tests la relisent (voir la docstring de `fabriques_presentation.py`) :
+        titre = espace réservé de titre, sinon forme de texte la plus haute ; chiffre clé = une forme dont une
+        ligne est le libellé exact, la valeur dans la même forme ou dans la forme la plus proche au-dessus ou
+        au-dessous ; note = espace réservé `body` de la diapositive de notes, paragraphes séparés par un
+        paragraphe vide ; graphiques de la diapositive 4 : titre du graphique contenant « nombre » ou
+        « consommé », sinon ordre « nombre » puis « consommé » ; tableau de la diapositive 5 : un `a:tbl` dont
+        la première ligne est « Objet de coût », « Consommé », « Budget », « Écart » ; fonds de cellule en
+        `a:tcPr/a:solidFill/a:srgbClr` ; couleur d'une série en `c:ser/c:spPr`, d'une part de secteur en `c:dPt`.
+    Propriétés du document : dates de création et de modification écrites en UTC (python-pptx écrit la date
+        reçue suivie de « Z » sans la convertir : lui passer l'horloge convertie en UTC).
 """
 
 from pathlib import Path

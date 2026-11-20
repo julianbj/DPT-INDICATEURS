@@ -10,20 +10,18 @@ Les constantes `DOSSIER_SITE` et `SEUIL_TAILLE_OCTETS` sont lues à l'appel (les
 
 import base64
 import hashlib
-import os
 import re
 import string
-import tempfile
 import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from indicateurs import antifuite, embarque, publique
+from indicateurs import antifuite, ecriture, embarque, publique
 from indicateurs.absence import controler_absence
 from indicateurs.embarque import Metadonnees, Version, json_neutralise
-from indicateurs.modele import ErreurBloquante, Resultat
+from indicateurs.modele import ErreurBloquante, Indicateurs, Resultat
 
 DOSSIER_SITE: Path = Path(__file__).resolve().parent / "site"
 SEUIL_TAILLE_OCTETS: int = 10_000_000
@@ -249,14 +247,25 @@ def _date_locale(chemin: Path) -> str:
     return f"{datetime.fromtimestamp(chemin.stat().st_mtime).astimezone():%Y-%m-%d}"
 
 
-def preparer(
-    resultat: Resultat,
-    racine: Path,
-    bascules: Path,
-    sortie: Path,
-    maintenant: datetime,
-) -> Livraison:
-    """Construit et contrôle les deux pages en mémoire ; n'écrit rien."""
+@dataclass(frozen=True)
+class PubliqueControlee:
+    """Composition publique (SRV-006) contrôlée, et liste d'exceptions du scan, pour un livrable public."""
+
+    exceptions: antifuite.ListeExceptions
+    composee: publique.TablePublique
+    mois_non_publies: list[str]
+    mois_publies: list[str]
+    indicateurs: Indicateurs
+    """Indicateurs publics (alertes au regard du dernier mois publié)."""
+
+
+def composer_publique_controlee(resultat: Resultat, racine: Path) -> PubliqueControlee:
+    """Liste d'exceptions, composition publique et contrôle d'égalité bloquant, indicateurs publics.
+
+    Commune aux pages (SRV-010) et à la présentation (SRV-017). `publique.composer_publique`,
+    `publique.controler_egalite` et `publique.indicateurs_publics` sont appelés par attribut de module (les
+    tests les faussent).
+    """
     exceptions = antifuite.lire_exceptions(racine / FICHIER_EXCEPTIONS)
     table = resultat.table
     composee = publique.composer_publique(table)
@@ -265,8 +274,27 @@ def preparer(
     indicateurs_publics = publique.indicateurs_publics(
         table, non_publies, resultat.indicateurs.planif_sans_saisie
     )
-    exclus = set(non_publies)
-    mois_publies = sorted({f.annee_mois for f in table} - exclus)
+    mois_publies = sorted({f.annee_mois for f in table} - set(non_publies))
+    return PubliqueControlee(
+        exceptions, composee, non_publies, mois_publies, indicateurs_publics
+    )
+
+
+def preparer(
+    resultat: Resultat,
+    racine: Path,
+    bascules: Path,
+    sortie: Path,
+    maintenant: datetime,
+) -> Livraison:
+    """Construit et contrôle les deux pages en mémoire ; n'écrit rien."""
+    publiee = composer_publique_controlee(resultat, racine)
+    exceptions = publiee.exceptions
+    table = resultat.table
+    composee = publiee.composee
+    non_publies = publiee.mois_non_publies
+    indicateurs_publics = publiee.indicateurs
+    mois_publies = publiee.mois_publies
 
     rapport = resultat.rapport
     date_bascules = _date_locale(bascules)
@@ -328,44 +356,23 @@ def ecrire(pages: Sequence[Page]) -> None:
     """Écrit chaque page dans un fichier temporaire de son dossier, puis renomme : tout ou rien.
 
     Les renommages ne commencent qu'une fois tous les fichiers temporaires écrits ; la page publique est
-    renommée en premier. Aucun fichier temporaire ne reste, que l'écriture réussisse ou échoue.
-    `tempfile.mkstemp` et `os.replace` sont appelés par attribut de module (les tests les remplacent).
+    renommée en premier. Aucun fichier temporaire ne reste, que l'écriture réussisse ou échoue
+    (`ecriture.ecrire_tout_ou_rien`, qui appelle `tempfile.mkstemp` et `os.replace` par attribut de module).
     """
     ordre = sorted(pages, key=lambda page: page.version != "public")
-    temporaires: list[tuple[Path, Page]] = []
-
-    def nettoyer() -> None:
-        for temporaire, _ in temporaires:
-            temporaire.unlink(missing_ok=True)
-
     try:
-        for page in ordre:
-            dossier = page.chemin.parent
-            dossier.mkdir(parents=True, exist_ok=True)
-            descripteur, nom = tempfile.mkstemp(
-                dir=dossier, prefix=".ecriture_", suffix=".tmp"
-            )
-            temporaires.append((Path(nom), page))
-            with os.fdopen(descripteur, "wb") as flux:
-                flux.write(page.contenu)
-                if os.name == "posix":
-                    os.fchmod(flux.fileno(), DROITS_PAGE)
-    except OSError as exc:
-        nettoyer()
+        ecriture.ecrire_tout_ou_rien(
+            [(page.chemin, page.contenu) for page in ordre], DROITS_PAGE
+        )
+    except ecriture.EchecEcriture as echec:
+        exc = echec.cause
         dossier = _dossier_en_cause(exc, ordre[0].chemin.parent)
-        raise ErreurBloquante(
-            f"Écriture impossible dans le dossier de sortie {dossier} ({type(exc).__name__}) ; "
-            "aucune page n'est écrite."
-        ) from None
-    remplacees: list[Page] = []
-    try:
-        for temporaire, page in temporaires:
-            os.replace(temporaire, page.chemin)
-            remplacees.append(page)
-    except OSError as exc:
-        nettoyer()
-        dossier = _dossier_en_cause(exc, ordre[0].chemin.parent)
-        if not remplacees:
+        if echec.phase == "ecriture":
+            raise ErreurBloquante(
+                f"Écriture impossible dans le dossier de sortie {dossier} ({type(exc).__name__}) ; "
+                "aucune page n'est écrite."
+            ) from None
+        if not echec.remplaces:
             raise ErreurBloquante(
                 f"Remplacement impossible dans le dossier de sortie {dossier} "
                 f"({type(exc).__name__}) ; aucune page n'est écrite."

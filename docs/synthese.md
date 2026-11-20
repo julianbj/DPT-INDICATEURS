@@ -8,12 +8,12 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Domaine | Specs | Écrans | Services | Testés |
 |---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 7 | 7 | 7 | 371/371 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 9 | 7 | 12 | 469/469 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 86/86 |
 
 ## Spécifications
 
-9 validée.
+11 validée.
 
 | Capacité | Spec | Titre | Statut | ADR | Critères | Écrans | Testés |
 |---|---|---|---|---|---|---|---|
@@ -24,6 +24,8 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0007](specs/0007-vue-obc.md) | Vue OBC (État du consommé par objet de coût) | validée | — | 40 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-005](ecrans/ECR-005-vue-obc.md) | 40/40 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0008](specs/0008-vue-collaborateur.md) | Vue Collaborateur | validée | — | 30 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | 30/30 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0009](specs/0009-vue-prestataire.md) | Vue Prestataire | validée | — | 32 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 32/32 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0010](specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Exports image et Excel dans le navigateur | validée | — | 46 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-003](ecrans/ECR-003-vue-cdv.md), [ECR-004](ecrans/ECR-004-vue-projet.md), [ECR-005](ecrans/ECR-005-vue-obc.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 46/46 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 47 | — | 47/47 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 61 | — | 61/61 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0002](specs/0002-indicateurs-independants-des-filtres.md) | Indicateurs indépendants des filtres | validée | — | 25 | — | 25/25 |
 
@@ -31,13 +33,13 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Écran | Titre | Statut | Contrôles | Navigation | Testés | Specs |
 |---|---|---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-001](ecrans/ECR-001-coquille-du-site.md) | Coquille du site | actif | 0 | 6 | 6/6 | SPEC-0003, SPEC-0004, SPEC-0005, SPEC-0006, SPEC-0007, SPEC-0008, SPEC-0009 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-002](ecrans/ECR-002-vue-departement.md) | Vue Département | actif | 0 | 9 | 9/9 | SPEC-0003, SPEC-0004, SPEC-0008 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-003](ecrans/ECR-003-vue-cdv.md) | Vue CDV | actif | 0 | 10 | 10/10 | SPEC-0005 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-004](ecrans/ECR-004-vue-projet.md) | Vue Projet | actif | 0 | 11 | 11/11 | SPEC-0006 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-005](ecrans/ECR-005-vue-obc.md) | Vue OBC | actif | 0 | 3 | 3/3 | SPEC-0007 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | Vue Collaborateur | actif | 0 | 8 | 8/8 | SPEC-0008, SPEC-0009 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-007](ecrans/ECR-007-vue-prestataire.md) | Vue Prestataire | actif | 0 | 5 | 5/5 | SPEC-0009 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-001](ecrans/ECR-001-coquille-du-site.md) | Coquille du site | actif | 0 | 11 | 11/11 | SPEC-0003, SPEC-0004, SPEC-0005, SPEC-0006, SPEC-0007, SPEC-0008, SPEC-0009, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-002](ecrans/ECR-002-vue-departement.md) | Vue Département | actif | 0 | 9 | 9/9 | SPEC-0003, SPEC-0004, SPEC-0008, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-003](ecrans/ECR-003-vue-cdv.md) | Vue CDV | actif | 0 | 10 | 10/10 | SPEC-0005, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-004](ecrans/ECR-004-vue-projet.md) | Vue Projet | actif | 0 | 11 | 11/11 | SPEC-0006, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-005](ecrans/ECR-005-vue-obc.md) | Vue OBC | actif | 0 | 3 | 3/3 | SPEC-0007, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | Vue Collaborateur | actif | 0 | 8 | 8/8 | SPEC-0008, SPEC-0009, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-007](ecrans/ECR-007-vue-prestataire.md) | Vue Prestataire | actif | 0 | 5 | 5/5 | SPEC-0009, SPEC-0010 |
 
 ### Navigation — Restitution des indicateurs
 
@@ -49,6 +51,10 @@ flowchart LR
   nreste_sur_la_coquille__avec_le_message_["reste sur la coquille, avec le message…"]
   nla_page_enti_re_passe_dans_l__tat___don_["la page entière passe dans l'état « don…"]
   nla_vue_cible__dont_l_entr_e_devient_l_e_["la vue cible, dont l'entrée devient l'e…"]
+  nreste_sur_la_vue__dans_le_m_me__tat___l_["reste sur la vue, dans le même état ; l…"]
+  nreste_sur_la_vue__dans_le_m_me__tat___m_["reste sur la vue, dans le même état ; m…"]
+  nreste_sur_la_vue__dans_le_m_me__tat__d__["reste sur la vue, dans le même état (dé…"]
+  nreste_sur_la_vue__contenu_et_graphiques_["reste sur la vue, contenu et graphiques…"]
   nreste_sur_la_vue___tuiles__graphiques__["reste sur la vue ; tuiles, graphiques,…"]
   nreste_sur_la_vue___seuls_le_graphique_p_["reste sur la vue ; seuls le graphique p…"]
   nreste_sur_la_vue___la_ligne_se_d_plie___["reste sur la vue ; la ligne se déplie (…"]
@@ -89,6 +95,11 @@ flowchart LR
   nECR_001 -->|"RN-4 : Ouverture de la page"| nreste_sur_la_coquille__avec_le_message_
   nECR_001 -->|"RN-5 : Ouverture de la page, ou première ouvertur…"| nla_page_enti_re_passe_dans_l__tat___don_
   nECR_001 -->|"RN-6 : Ouverture d'une vue depuis une autre vue :…"| nla_vue_cible__dont_l_entr_e_devient_l_e_
+  nECR_001 -->|"RN-7 : Clic sur « Télécharger » d'un graphique"| nreste_sur_la_vue__dans_le_m_me__tat___l_
+  nECR_001 -->|"RN-8 : Clic sur « Copier » d'un graphique"| nreste_sur_la_vue__dans_le_m_me__tat___l_
+  nECR_001 -->|"RN-9 : Clic sur « Copier » d'un graphique"| nreste_sur_la_vue__dans_le_m_me__tat___m_
+  nECR_001 -->|"RN-10 : Clic sur « Exporter en Excel »"| nreste_sur_la_vue__dans_le_m_me__tat__d__
+  nECR_001 -->|"RN-11 : Clic sur un bouton d'export"| nreste_sur_la_vue__contenu_et_graphiques_
   nECR_002 -->|"RN-1 : Changement de période ou de pôle"| nreste_sur_la_vue___tuiles__graphiques__
   nECR_002 -->|"RN-2 : Changement de périmètre de regroupements"| nreste_sur_la_vue___seuls_le_graphique_p_
   nECR_002 -->|"RN-3 : Clic sur une ligne de regroupement"| nreste_sur_la_vue___la_ligne_se_d_plie___

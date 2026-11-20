@@ -22,7 +22,8 @@ from indicateurs.modele import ErreurBloquante, LigneFaits
 from indicateurs.publique import SEUIL_EFFECTIF
 
 
-def _mois_sous_le_seuil(table: Sequence[LigneFaits]) -> set[str]:
+def mois_sous_le_seuil(table: Sequence[LigneFaits]) -> set[str]:
+    """Mois non publiés recalculés depuis la table nominative, sans le code de SRV-006 (aussi SRV-017)."""
     collaborateurs: dict[str, set[str]] = defaultdict(set)
     for ligne in table:
         collaborateurs[ligne.annee_mois].add(ligne.id_collaborateur)
@@ -108,7 +109,7 @@ def _mois_examines(bloc: Mapping[str, Json]) -> Iterator[tuple[str, Json]]:
 
 def controler_absence(table: Sequence[LigneFaits], bloc: Mapping[str, Json]) -> None:
     """Lève ErreurBloquante si une donnée d'un mois non publié figure dans le bloc public `bloc`."""
-    non_publies = _mois_sous_le_seuil(table)
+    non_publies = mois_sous_le_seuil(table)
     if not non_publies:
         return
     for zone, valeur in _mois_examines(bloc):

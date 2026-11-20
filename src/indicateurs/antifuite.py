@@ -32,9 +32,10 @@ import json
 import re
 import tomllib
 import unicodedata
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 from indicateurs.modele import ErreurBloquante, LigneFaits
 from indicateurs.regles import replier
@@ -305,9 +306,24 @@ def scanner(
 
     Lève ErreurBloquante à la première correspondance, avec son type et sa zone, sans le terme trouvé.
     """
+    return scanner_zones(zones(page, noms_scripts), table, exceptions, _arreter)
+
+
+def scanner_zones(
+    a_examiner: Iterable[Zone],
+    table: Sequence[LigneFaits],
+    exceptions: ListeExceptions,
+    arreter: Callable[[str, str], NoReturn],
+) -> int:
+    """Scan de zones déjà découpées (page publique, présentation du mois : SRV-009, SRV-016).
+
+    Mêmes termes, même repli, même comparaison par mot entier et même liste d'exceptions quel que soit le
+    livrable ; `arreter(type de correspondance, zone)` lève l'erreur propre au livrable. Rend le nombre de
+    correspondances neutralisées, compté comme dans `scanner`.
+    """
     motifs = termes(table)
     neutralises: set[tuple[str, str]] = set()
-    for zone in zones(page, noms_scripts):
+    for zone in a_examiner:
         texte = plier(zone.texte)
         recherches: list[tuple[str, re.Pattern[str] | None]] = [
             (NOM_COMPLET, motifs.noms),
@@ -317,18 +333,18 @@ def scanner(
             recherches.append((TRIGRAMME, motifs.trigrammes))
         for type_correspondance, motif in recherches:
             if motif is not None and motif.search(texte):
-                _arreter(type_correspondance, zone.nom)
+                arreter(type_correspondance, zone.nom)
         if zone.code or motifs.mots is None:
             continue
         for trouve in motifs.mots.finditer(texte):
             if trouve.group(0) in exceptions.mots:
                 neutralises.add((trouve.group(0), texte))
             else:
-                _arreter(MOT_DE_NOM, zone.nom)
+                arreter(MOT_DE_NOM, zone.nom)
     return len(neutralises)
 
 
-def _arreter(type_correspondance: str, zone: str) -> None:
+def _arreter(type_correspondance: str, zone: str) -> NoReturn:
     raise ErreurBloquante(
         f"Scan anti-fuite de la page publique : correspondance de type « {type_correspondance} » "
         f"dans la zone {zone}. Aucune page n'est écrite, ni publique ni nominative. Corriger le "

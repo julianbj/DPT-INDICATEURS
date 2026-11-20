@@ -8,6 +8,8 @@ authors = [
 requires-python = ">=3.15"
 dependencies = [
     "openpyxl>=3.1.5",
+    "python-pptx>=1.0.2,<1.1",
+    "xlsxwriter>=3.3.3,<4",
 ]
 
 [build-system]
@@ -32,3 +34,12 @@ files = ["src", "tests"]
 [[tool.mypy.overrides]]
 module = ["export_data", "verif_indicateurs", "extract_pptx_notes", "build_individual_export_assets"]
 ignore_errors = true
+
+# python-pptx 1.0.2 n'annote qu'une partie de son API (`RGBColor.from_string`, `TextFrame.add_paragraph`,
+# `FillFormat.solid`, `CategoryChartData.add_series`, `SlideShapes.add_slide`…) : ses appels non annotés et
+# les valeurs `Any` qu'ils rendent sont admis dans le seul module qui compose la présentation (SPEC-0011,
+# ADR-0007). Le reste du projet, et les autres contrôles de ce module, restent en mypy strict.
+[[tool.mypy.overrides]]
+module = ["indicateurs.presentation_composition"]
+disallow_untyped_calls = false
+warn_return_any = false

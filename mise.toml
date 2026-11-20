@@ -41,6 +41,14 @@ uv run --quiet --with 'mypy>=2,<3' mypy --exclude '^scripts/(enf|synthese)\\.py$
 description = "Contrôle les sources (import_charges/, import_planif/, import_OBC/), construit la table de faits et les indicateurs, puis écrit la page nominative et la page publique dans sortie/, tout ou rien ; rapport sans nom (SPEC-0001 à SPEC-0004)"
 run = "uv run python -m indicateurs --racine . --bascules config/bascules_pole.toml"
 
+[tasks.presentation]
+description = "Produit la présentation PowerPoint du mois sur les données publiques, contrôlée par le scan anti-fuite, dans sortie/public/ ; options --mois AAAA-MM (défaut : dernier mois publié) et --cumul (SPEC-0011)"
+run = "uv run python -m indicateurs.presentation --racine . --bascules config/bascules_pole.toml"
+
+[tasks."presentation:apercu"]
+description = "Aperçu textuel de la présentation sur le jeu synthétique des tests (sources fictives dans un dossier temporaire du système, .pptx en mémoire, rien n'est écrit dans le dépôt) : textes, tableaux, graphiques, notes de chaque diapositive et parties du paquet ; options --mois AAAA-MM (défaut 2026-09) et --cumul"
+run = "uv run python tests/apercu_presentation.py"
+
 [tasks.audit]
 description = "Vulnérabilités connues des dépendances (lancé en CI ; demande un accès réseau)"
 run = "[ -f uv.lock ] || { echo 'Pas de uv.lock : rien à auditer.'; exit 0; }; uv audit"

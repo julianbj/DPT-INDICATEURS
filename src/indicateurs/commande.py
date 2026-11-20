@@ -7,14 +7,12 @@ pages HTML sont écrites dans `<racine>/sortie/`, tout ou rien (SPEC-0003) ; l'o
 réservée aux tests (menace M-26) et absente de la tâche `mise run generer`.
 """
 
-import argparse
 import sys
 from collections.abc import Sequence
 from datetime import datetime
-from pathlib import Path
-from typing import NoReturn, TextIO
+from typing import TextIO
 
-from indicateurs import livrables
+from indicateurs import ligne_commande, livrables
 from indicateurs.generation import generer
 from indicateurs.masquage import nombre, visible
 from indicateurs.modele import ErreurBloquante, Rapport
@@ -26,50 +24,15 @@ _LIBELLES_SOURCES = {
 }
 
 
-class _ErreurArguments(Exception):
-    """Arguments de la ligne de commande invalides (remplace la sortie brutale d'argparse)."""
-
-    def __init__(self, code: int, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-class _Analyseur(argparse.ArgumentParser):
-    def exit(self, status: int = 0, message: str | None = None) -> NoReturn:
-        raise _ErreurArguments(status, message or "")
-
-    def error(self, message: str) -> NoReturn:
-        raise _ErreurArguments(1, f"{self.prog} : {message}")
-
-
-def _analyseur() -> _Analyseur:
-    analyseur = _Analyseur(
+def _analyseur() -> ligne_commande.Analyseur:
+    analyseur = ligne_commande.analyseur(
         prog="python -m indicateurs",
         # `--sortie` est absente de l'usage : elle est réservée aux tests (M-26).
         usage="%(prog)s [-h] [--racine RACINE] [--bascules BASCULES]",
         description="Contrôle les sources, construit la table de faits et les indicateurs, puis écrit "
         "la page nominative et la page publique dans <racine>/sortie (SPEC-0001 à SPEC-0004).",
     )
-    analyseur.add_argument(
-        "--racine",
-        type=Path,
-        default=Path(),
-        help="dossier qui contient import_charges/, import_planif/ et import_OBC/ "
-        "(défaut : dossier courant)",
-    )
-    analyseur.add_argument(
-        "--bascules",
-        type=Path,
-        default=None,
-        help="table des bascules de pôle (défaut : <racine>/config/bascules_pole.toml)",
-    )
-    analyseur.add_argument(
-        "--sortie",
-        type=Path,
-        default=None,
-        help="réservée aux tests, avec un dossier temporaire : remplace le dossier de sortie "
-        "<racine>/sortie ; jamais un partage réseau (menace M-26)",
-    )
+    ligne_commande.ajouter_sortie(analyseur)
     return analyseur
 
 
@@ -148,22 +111,11 @@ def main(
 ) -> int:
     """Point d'entrée : 0 si tout passe, 1 à la première erreur bloquante ; jamais de trace Python."""
     sortie, erreur = sys.stdout, sys.stderr
-    try:
-        arguments = _analyseur().parse_args(argv)
-    except _ErreurArguments as exc:
-        message = str(exc)
-        if message:
-            (erreur if exc.code else sortie).write(message.rstrip("\n") + "\n")
-        return 0 if exc.code == 0 else 1
-    racine: Path = arguments.racine
-    bascules: Path = (
-        arguments.bascules
-        if arguments.bascules is not None
-        else racine / "config" / "bascules_pole.toml"
-    )
-    dossier_sortie: Path = (
-        arguments.sortie if arguments.sortie is not None else racine / "sortie"
-    )
+    arguments = ligne_commande.analyser(_analyseur(), argv, sortie, erreur)
+    if isinstance(arguments, int):
+        return arguments
+    lieux = ligne_commande.emplacements(arguments)
+    racine, bascules, dossier_sortie = lieux.racine, lieux.bascules, lieux.sortie
     instant = maintenant if maintenant is not None else datetime.now().astimezone()
 
     def avertir(message: str) -> None:

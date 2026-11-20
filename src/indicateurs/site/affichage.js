@@ -812,6 +812,7 @@
         cle,
         badge: estCdv ? 'CDV' : 'Transverse',
         resume: `${formaterJH(total(g))} JH — ${formaterEntier(nombreLignes.get(cle) || 0)} ${unite}`,
+        nombre: nombreLignes.get(cle) || 0,
         jh_interne: g.jh_interne,
         jh_at: g.jh_at,
         total: total(g),
@@ -853,6 +854,7 @@
       tableau: {
         mois: moisAffiches,
         message: blocs.length ? null : projets ? MESSAGE_VIDE_PROJETS : MESSAGE_VIDE_ACTIVITES,
+        libelle_nombre: projets ? 'Projets' : 'Activités',
         alerte: alerteEcart(niveau1.groupes.reduce((s, x) => s + total(x), 0), totalSelection),
         blocs,
       },
@@ -1389,6 +1391,7 @@
         cle: parent,
         libelle: libelle(parent),
         resume: `${formaterEntier(cles.length)} projet(s)`,
+        nombre: cles.length,
         effectif: publique ? TIRET_CADRATIN : formaterEntier(mesure.distincts.id_collaborateur || 0),
         jh_interne: mesure.jh_interne,
         jh_at: mesure.jh_at,
@@ -1490,6 +1493,12 @@
     { libelle: 'Externe (AT) projeté', couleur: eclaircir(SERIE_AT) },
   ];
   const SERIE_HORS_SOCLE_OBC = MARQUE['bleu-petrole'];
+
+  // En-têtes du détail par objet de coût (SPEC-0007), communs à l'écran et à l'export (SPEC-0010 CA-17).
+  const ENTETES_OBC = [
+    'Objet de coût', 'JH interne', 'JH AT', 'Total consommé', 'Projection fin d’année', 'Budget interne', 'Budget AT', 'Budget annuel validé', 'Prévision',
+    'Écart', 'Écart interne', 'Écart AT', 'Écart projeté', '% budget',
+  ];
 
   function etatInitialObc() {
     return { periode: null, pole: null };
@@ -1769,6 +1778,7 @@
     const trierLignes = (lignes) => lignes.sort((a, b) => b.total - a.total || comparerTexte(a.cle, b.cle));
     const panneau = {
       titre: categorie.libelle,
+      projets: categorie.projets,
       message: groupes.length ? null : MESSAGE_AUCUNE_LIGNE,
       alerte: alerteEcart(somme, attendu),
       mois: moisColonnes,
@@ -2052,6 +2062,472 @@
     };
   }
 
+  // --- Exports (SPEC-0010, SRV-013 et SRV-014) : fonctions pures -----------------------------------
+  // Le contenu d'un export vient des modèles de vue (jamais du DOM, ADR-0007) ; le classeur est un .xlsx
+  // minimal écrit à la main (zip STORE, cellules texte inlineStr, aucune formule : M-22).
+
+  // Marque de la version nominative : le nom de la version lu dans le bloc de données (SRV-012), en capitales.
+  // Elle n'est pas écrite en toutes lettres ici : ce script est embarqué tel quel dans la page publique, qui ne
+  // doit pas contenir ce mot (SPEC-0003, M-18).
+  const VERSION_NOMINATIVE = 'nominatif';
+  const MARQUE_NOMINATIVE = VERSION_NOMINATIVE.toUpperCase();
+  const MENTION_NOMINATIVE = `${MARQUE_NOMINATIVE} — usage interne`;
+  const MESSAGE_IMAGE_COPIEE = 'Image copiée.';
+  const MESSAGE_COPIE_IMPOSSIBLE = 'Copie impossible dans ce navigateur : utilisez Télécharger.';
+  const MESSAGE_EXPORT_ECHOUE = "L'export a échoué.";
+  const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const LONGUEUR_NOM_MAX = 100;
+  const LONGUEUR_FEUILLE_MAX = 31;
+  // Couleurs de texte et de grille du thème clair, identiques à style.css (--neutre-texte, --neutre-bordure) :
+  // l'image d'un graphique est toujours produite en thème clair, sur fond blanc (SPEC-0010 section 2).
+  // Exportées (COULEURS_THEME_CLAIR) pour qu'un test les compare au bloc :root de style.css.
+  const TEXTE_THEME_CLAIR = '#1A1A1A';
+  const GRILLE_THEME_CLAIR = '#DEDDD6';
+  const COULEURS_THEME_CLAIR = Object.freeze({ texte: TEXTE_THEME_CLAIR, grille: GRILLE_THEME_CLAIR });
+  const CHOIX_REGROUPEMENTS = [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']];
+
+  /** Normalisation d'un titre ou d'un libellé pour un nom de fichier : a-z, 0-9 et « - » seulement (section 5). */
+  function normaliserNomFichier(texte) {
+    return String(texte)
+      .normalize('NFD')
+      .replace(/[\u{300}-\u{36F}]/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  /** Date du jour `AAAA-MM-JJ`, à l'heure locale, lue sur l'horloge injectée (dans la page : window.Date). */
+  function dateDuJour(horloge) {
+    const Horodate = horloge && typeof horloge.Date === 'function' ? horloge.Date : Date;
+    const maintenant = new Horodate();
+    const deux = (n) => String(n).padStart(2, '0');
+    return `${maintenant.getFullYear()}-${deux(maintenant.getMonth() + 1)}-${deux(maintenant.getDate())}`;
+  }
+
+  /**
+   * `<titre>_<filtres>_<AAAA-MM-JJ>[_<marque nominative>].<ext>` : un libellé vide après normalisation est omis avec son
+   * séparateur (M-30) ; `<titre>_<filtres>` est tronqué à 100 caractères, sans « - » ni « _ » final.
+   */
+  function nomFichierExport(titre, filtres, date, nominatif, extension) {
+    const parties = [titre, ...filtres.map((f) => f.option)].map(normaliserNomFichier).filter((p) => p !== '');
+    const base = parties.join('_').slice(0, LONGUEUR_NOM_MAX).replace(/[-_]+$/, '') || 'export';
+    return `${base}_${date}${nominatif ? `_${MARQUE_NOMINATIVE}` : ''}.${extension}`;
+  }
+
+  /** Ligne de contexte de l'Excel (M-19) : titre, filtres actifs, période des données, date de génération. */
+  function ligneContexte(titre, filtres, meta) {
+    const texteFiltres = filtres.length ? filtres.map((f) => `${f.filtre} : ${f.option}`).join(' ; ') : 'aucun filtre';
+    const periode = (meta && meta.periode) || {};
+    const donnees = periode.premier ? `données de ${libelleMois(periode.premier)} à ${libelleMois(periode.dernier)}` : 'données : aucune donnée';
+    return `${titre} — ${texteFiltres} — ${donnees} — page générée le ${(meta && meta.date_generation) || ''}`;
+  }
+
+  /**
+   * Filtres actifs d'une vue, dans l'ordre d'affichage : ceux dont la valeur diffère de l'état initial.
+   * `definitions` : [[clé de l'état, libellé du filtre, options [{ valeur, libelle }]]].
+   */
+  function filtresActifs(etat, initial, definitions) {
+    return definitions
+      .filter(([cle]) => etat[cle] !== initial[cle])
+      .map(([cle, filtre, options]) => {
+        const option = (options || []).find((o) => o.valeur === etat[cle]);
+        return { filtre, option: option ? String(option.libelle) : String(etat[cle]) };
+      });
+  }
+
+  /** Choix fermés [[valeur, libellé]] sous la forme des options de liste. */
+  function optionsDeChoix(choix) {
+    return choix.map(([valeur, libelle]) => ({ valeur, libelle }));
+  }
+
+  /** Nom de la feuille : le titre sans `\ / ? * [ ] :`, tronqué à 31 caractères. */
+  function nomFeuille(titre) {
+    const nom = String(titre)
+      .replace(/[\\/?*[\]:]/g, '')
+      .slice(0, LONGUEUR_FEUILLE_MAX)
+      .replace(/^'+|'+$/g, '');
+    return nom || 'Feuille1';
+  }
+
+  /**
+   * Valeur de cellule d'une valeur affichée : une colonne numérique donne un nombre (« 1 234,5 » → 1234.5,
+   * « 25 % » → 25, « +12,0 » → 12) ou une cellule vide (« – ») ; tout autre texte reste du texte (« — »).
+   */
+  function versCellule(valeur, numerique) {
+    if (valeur === null || valeur === undefined) return null;
+    if (typeof valeur === 'number') return Number.isFinite(valeur) ? valeur : null;
+    const texte = String(valeur);
+    if (texte === '') return null;
+    if (!numerique) return texte;
+    if (texte.trim() === TIRET_DEMI) return null;
+    const m = /^([+\-−]?)(\d{1,3}(?:\s\d{3})+|\d+)(?:,(\d+))?\s?%?$/.exec(texte.trim());
+    if (!m) return texte;
+    const nombre = Number(`${m[2].replace(/\s/g, '')}.${m[3] || '0'}`);
+    return m[1] === '' || m[1] === '+' ? nombre : -nombre;
+  }
+
+  /** Tableau à un niveau : `colonnes` = [[en-tête, numérique]] ; `lignes` = [valeurs affichées] ou { message }. */
+  function tableauSimple(colonnes, lignes) {
+    return {
+      entetes: colonnes.map((c) => c[0]),
+      lignes: lignes.map((l) => (Array.isArray(l) ? colonnes.map((c, i) => versCellule(l[i], c[1])) : [l.message, ...colonnes.slice(1).map(() => null)])),
+    };
+  }
+
+  /**
+   * Tableau à plat de plusieurs niveaux (section 3) : « Niveau », « Ligne parente », puis une bande de colonnes
+   * par niveau, vide sur les lignes des autres niveaux. `niveaux` = [{ nom, colonnes: [[en-tête, numérique]] }] ;
+   * `lignes` = { niveau: rang, parente, valeurs } ou { message }.
+   */
+  function tableauAPlat(niveaux, lignes) {
+    const debuts = [];
+    let largeur = 2;
+    for (const niveau of niveaux) {
+      debuts.push(largeur);
+      largeur += niveau.colonnes.length;
+    }
+    return {
+      entetes: ['Niveau', 'Ligne parente', ...niveaux.flatMap((n) => n.colonnes.map((c) => c[0]))],
+      lignes: lignes.map((l) => {
+        const rangee = new Array(largeur).fill(null);
+        if (l.message !== undefined) {
+          rangee[0] = l.message;
+          return rangee;
+        }
+        const niveau = niveaux[l.niveau];
+        rangee[0] = niveau.nom;
+        rangee[1] = l.parente === null || l.parente === undefined || l.parente === '' ? null : String(l.parente);
+        niveau.colonnes.forEach((c, i) => {
+          rangee[debuts[l.niveau] + i] = versCellule(l.valeurs[i], c[1]);
+        });
+        return rangee;
+      }),
+    };
+  }
+
+  const colonnesMois = (mois) => mois.map((m) => [libelleMois(m), true]);
+  const valeursMois = (mois, ligne) => mois.map((m) => ligne.mois[m]);
+  const JH = (valeur) => formaterJH(valeur);
+  const message = (texte) => ({ message: texte });
+
+  /** Détail par regroupement (Parent) de la Vue Département, niveau visible. */
+  function exportDepartement(modele, publique) {
+    const mois = modele.tableau.mois;
+    const niveaux = [
+      { nom: 'Regroupement', colonnes: [['Regroupement', false], ['Nature', false], ['Projets distincts', true], ['JH interne', true], ['JH AT', true], ['Total JH', true], ['Part', true], ...colonnesMois(mois)] },
+      { nom: 'Activité', colonnes: [['Activité', false], ['Nature', false], ['Objet de coût', false], ['Effectif', true], ['JH interne', true], ['JH AT', true], ['Total JH', true], ['Part', true], ...colonnesMois(mois)] },
+    ];
+    if (!publique) niveaux.push({ nom: 'Collaborateur', colonnes: [['Collaborateur', false], ['Pôle OGUR', false], ['Part', true], ['JH interne', true], ['JH AT', true], ['Total JH', true], ...colonnesMois(mois)] });
+    const lignes = [];
+    if (modele.tableau.alerte) lignes.push(message(modele.tableau.alerte));
+    if (modele.tableau.message) lignes.push(message(modele.tableau.message));
+    for (const l1 of modele.tableau.lignes) {
+      lignes.push({ niveau: 0, parente: null, valeurs: [l1.libelle, l1.nature, formaterEntier(l1.projets), JH(l1.jh_interne), JH(l1.jh_at), JH(l1.total), l1.part, ...valeursMois(mois, l1)] });
+      if (!l1.activites) continue;
+      if (l1.alerte) lignes.push(message(l1.alerte));
+      for (const l2 of l1.activites) {
+        lignes.push({ niveau: 1, parente: l1.libelle, valeurs: [l2.activite, l2.nature, l2.objet_cout, l2.effectif, JH(l2.jh_interne), JH(l2.jh_at), JH(l2.total), l2.part, ...valeursMois(mois, l2)] });
+        if (!l2.collaborateurs || publique) continue;
+        if (l2.alerte) lignes.push(message(l2.alerte));
+        for (const l3 of l2.collaborateurs) {
+          lignes.push({ niveau: 2, parente: l2.activite, valeurs: [l3.nom, l3.pole, l3.part, JH(l3.jh_interne), JH(l3.jh_at), JH(l3.total), ...valeursMois(mois, l3)] });
+        }
+      }
+    }
+    return tableauAPlat(niveaux, lignes);
+  }
+
+  /** Détail par CDV de la Vue CDV, niveau visible ; un en-tête de bloc est une ligne « Bloc ». */
+  function exportCdv(modele, publique) {
+    const mois = modele.tableau.mois;
+    const niveaux = [
+      { nom: 'Bloc', colonnes: [['Regroupement', false], ['Nature', false], ['Total JH', true], [modele.tableau.libelle_nombre || 'Activités', true]] },
+      { nom: 'Activité', colonnes: [['Code', false], ['Activité', false], ['Nature', false], ['Objet de coût', false], ['Collaborateurs', true], ['JH interne', true], ['JH AT', true], ['Total JH', true], ...colonnesMois(mois)] },
+    ];
+    if (!publique) niveaux.push({ nom: 'Collaborateur', colonnes: [['Collaborateur', false], ['Pôle OGUR', false], ['JH interne', true], ['JH AT', true], ['Total JH', true], ...colonnesMois(mois)] });
+    const lignes = [];
+    if (modele.tableau.alerte) lignes.push(message(modele.tableau.alerte));
+    if (modele.tableau.message) lignes.push(message(modele.tableau.message));
+    for (const bloc of modele.tableau.blocs) {
+      lignes.push({ niveau: 0, parente: null, valeurs: [bloc.cle, bloc.badge, JH(bloc.total), formaterEntier(bloc.nombre || 0)] });
+      if (!bloc.activites) continue;
+      if (bloc.alerte) lignes.push(message(bloc.alerte));
+      for (const a of bloc.activites) {
+        lignes.push({ niveau: 1, parente: bloc.cle, valeurs: [a.code, a.activite, a.nature, a.objet_cout, a.effectif, JH(a.jh_interne), JH(a.jh_at), JH(a.total), ...valeursMois(mois, a)] });
+        if (!a.collaborateurs || publique) continue;
+        if (a.alerte) lignes.push(message(a.alerte));
+        for (const c of a.collaborateurs) {
+          lignes.push({ niveau: 2, parente: a.activite, valeurs: [c.nom, c.pole, JH(c.jh_interne), JH(c.jh_at), JH(c.total), ...valeursMois(mois, c)] });
+        }
+      }
+    }
+    return tableauAPlat(niveaux, lignes);
+  }
+
+  /** Détails des projets de la Vue Projet, niveau visible (blocs dépliés ou trouvés par la recherche). */
+  function exportProjet(modele, publique) {
+    const mois = modele.tableau.mois;
+    const niveaux = [
+      { nom: 'Bloc', colonnes: [['Regroupement', false], ['Projets', true], ['Collaborateurs', true], ['JH interne', true], ['JH AT', true], ['Total JH', true]] },
+      {
+        nom: 'Projet',
+        colonnes: [['Code', false], ['Projet', false], ['Objet de coût', false], ['Collaborateurs', true], ['Statut', false], ['JH interne', true], ['JH AT', true], ['Total JH', true], ['Dernière saisie', false]],
+      },
+    ];
+    if (!publique) niveaux.push({ nom: 'Collaborateur', colonnes: [['Collaborateur', false], ['Pôle OGUR', false], ['JH interne', true], ['JH AT', true], ['Total JH', true], ...colonnesMois(mois)] });
+    const lignes = [];
+    if (modele.tableau.alerte) lignes.push(message(modele.tableau.alerte));
+    if (modele.tableau.message) lignes.push(message(modele.tableau.message));
+    for (const bloc of modele.tableau.blocs) {
+      lignes.push({ niveau: 0, parente: null, valeurs: [bloc.libelle, formaterEntier(bloc.nombre || 0), bloc.effectif, JH(bloc.jh_interne), JH(bloc.jh_at), JH(bloc.total)] });
+      for (const p of bloc.projets || []) {
+        const statut = [...p.classifications, ...(p.badge_alerte ? [p.badge_alerte] : [])].join(', ');
+        lignes.push({ niveau: 1, parente: bloc.libelle, valeurs: [p.code, p.projet, p.objet_cout, p.effectif, statut, JH(p.jh_interne), JH(p.jh_at), JH(p.total), p.derniere_saisie] });
+        if (!p.collaborateurs || publique) continue;
+        if (p.alerte) lignes.push(message(p.alerte));
+        if (!p.collaborateurs.length) lignes.push(message(MESSAGE_AUCUN_COLLABORATEUR));
+        for (const c of p.collaborateurs) {
+          lignes.push({ niveau: 2, parente: p.code || p.projet, valeurs: [c.nom, c.pole, JH(c.jh_interne), JH(c.jh_at), JH(c.total), ...valeursMois(mois, c)] });
+        }
+      }
+    }
+    return tableauAPlat(niveaux, lignes);
+  }
+
+  /** Panneau d'une tuile cliquable de la Vue Projet (section 4) : liste complète, premier niveau. */
+  function exportPanneauProjet(nom, panneau, publique) {
+    const vide = (colonnes) => tableauSimple(colonnes, [message(MESSAGE_AUCUNE_LIGNE)]);
+    if (nom === 'nouveautes') {
+      const colonnes = [['Code', false], ['Projet', false], ['Rattachement', false], ['Objet de coût', false], ['JH du mois', true]];
+      if (panneau.message) return vide(colonnes);
+      return tableauSimple(colonnes, panneau.groupes.flatMap((g) => g.lignes.map((l) => [l.code, l.projet, l.rattachement, l.objet_cout, JH(l.jh)])));
+    }
+    if (nom === 'etudes') {
+      const colonnesEtude = [['Libellé', false], ['Rattachement', false], ['JH', true], ['Objet de coût', false]];
+      const valeurs = (l) => [l.libelle, l.rattachement, JH(l.jh), l.objet_cout];
+      if (publique) return panneau.message ? vide(colonnesEtude) : tableauSimple(colonnesEtude, panneau.lignes.map(valeurs));
+      const niveaux = [
+        { nom: 'Étude', colonnes: colonnesEtude },
+        { nom: 'Collaborateur', colonnes: [['Collaborateur', false], ['Pôle OGUR', false], ['Total JH', true], ...colonnesMois(panneau.mois || [])] },
+      ];
+      if (panneau.message) return tableauAPlat(niveaux, [message(MESSAGE_AUCUNE_LIGNE)]);
+      const lignes = [];
+      for (const l of panneau.lignes) {
+        lignes.push({ niveau: 0, parente: null, valeurs: valeurs(l) });
+        if (l.alerte) lignes.push(message(l.alerte));
+        if (!l.collaborateurs) continue;
+        if (!l.collaborateurs.length) lignes.push(message(MESSAGE_AUCUN_COLLABORATEUR));
+        for (const c of l.collaborateurs) lignes.push({ niveau: 1, parente: l.libelle, valeurs: [c.nom, c.pole, JH(c.total), ...valeursMois(panneau.mois || [], c)] });
+      }
+      return tableauAPlat(niveaux, lignes);
+    }
+    if (nom === 'inactifs') {
+      const colonnes = [['Projet', false], ['Code', false], ['Objet de coût', false], ['Rattachement', false], ['Dernière saisie', false]];
+      return panneau.message ? vide(colonnes) : tableauSimple(colonnes, panneau.lignes.map((l) => [l.projet, l.code, l.objet_cout, l.rattachement, l.derniere_saisie]));
+    }
+    const colonnes = [['Code', false], ['Libellé', false], ['Objet de coût', false], ['Rattachement', false]];
+    return panneau.message ? vide(colonnes) : tableauSimple(colonnes, panneau.lignes.map((l) => [l.code, l.libelle, l.objet_cout, l.rattachement]));
+  }
+
+  /** Détail par objet de coût de la Vue OBC : 14 colonnes, postes puis section « Projets hors socle ». */
+  function exportObc(modele) {
+    const colonnes = ENTETES_OBC.map((e, i) => [e, i > 0]);
+    const lignes = [];
+    if (modele.tableau.alerte) lignes.push(message(modele.tableau.alerte));
+    for (const l of modele.tableau.lignes) lignes.push(l.cellules);
+    if (modele.tableau.hors_socle) {
+      lignes.push(message('Projets hors socle'));
+      lignes.push(modele.tableau.hors_socle.cellules);
+    }
+    return tableauSimple(colonnes, lignes);
+  }
+
+  /** Détail par regroupement (Parent) de la Vue Collaborateur : blocs, activités des blocs dépliés. */
+  function exportCollaborateur(modele) {
+    const mois = modele.tableau.mois;
+    const niveaux = [
+      { nom: 'Bloc', colonnes: [['Regroupement', false], ['Total JH', true], ['JH interne', true], ['JH AT', true]] },
+      { nom: 'Activité', colonnes: [['Activité', false], ['Objet de coût', false], ['JH interne', true], ['JH AT', true], ['Total JH', true], ...colonnesMois(mois)] },
+    ];
+    const lignes = [];
+    if (modele.tableau.alerte) lignes.push(message(modele.tableau.alerte));
+    if (modele.tableau.message) lignes.push(message(modele.tableau.message));
+    for (const bloc of modele.tableau.blocs) {
+      lignes.push({ niveau: 0, parente: null, valeurs: [bloc.libelle, JH(bloc.total), JH(bloc.jh_interne), JH(bloc.jh_at)] });
+      if (!bloc.activites) continue;
+      if (bloc.alerte) lignes.push(message(bloc.alerte));
+      for (const a of bloc.activites) lignes.push({ niveau: 1, parente: bloc.libelle, valeurs: [a.activite, a.objet_cout, JH(a.jh_interne), JH(a.jh_at), JH(a.total), ...valeursMois(mois, a)] });
+    }
+    return tableauAPlat(niveaux, lignes);
+  }
+
+  /** Panneau d'une tuile de catégorie de la Vue Collaborateur : à plat, « Rattachement » en tête pour Projets. */
+  function exportPanneauCategorie(panneau) {
+    const mois = panneau.mois || [];
+    if (panneau.projets) {
+      const colonnes = [['Rattachement', false], ['Code', false], ['Projet', false], ['Total JH', true], ...colonnesMois(mois)];
+      if (panneau.message) return tableauSimple(colonnes, [message(MESSAGE_AUCUNE_LIGNE)]);
+      return tableauSimple(colonnes, panneau.groupes.flatMap((g) => g.lignes.map((l) => [g.libelle, l.code, l.projet, JH(l.total), ...valeursMois(mois, l)])));
+    }
+    const colonnes = [['Activité', false], ['Regroupement', false], ['Total JH', true], ...colonnesMois(mois)];
+    if (panneau.message) return tableauSimple(colonnes, [message(MESSAGE_AUCUNE_LIGNE)]);
+    return tableauSimple(colonnes, panneau.lignes.map((l) => [l.activite, l.regroupement, JH(l.total), ...valeursMois(mois, l)]));
+  }
+
+  /** Détail par prestataire de la Vue Prestataire : un niveau, nom sans la flèche de navigation. */
+  function exportPrestataire(modele) {
+    const colonnes = [['Prestataire', false], ['Pôle OGUR', false], ['CDV / rattachement principal', false], ['Nombre de projets', true], ['JH', true]];
+    const d = modele.detail;
+    const lignes = [];
+    if (d.alerte) lignes.push(message(d.alerte));
+    if (d.message) lignes.push(message(d.message));
+    for (const l of d.lignes) lignes.push([l.nom, l.pole, l.rattachement, formaterEntier(l.projets), JH(l.total)]);
+    return tableauSimple(colonnes, lignes);
+  }
+
+  // Classeur .xlsx minimal (section 6) : cinq parties, sans docProps ni feuille de styles.
+
+  /** Texte échappé pour XML 1.0, privé des caractères de contrôle interdits. */
+  function texteXml(texte) {
+    return String(texte)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u{FFFE}\u{FFFF}]/gu, '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function lettresColonne(rang) {
+    let n = rang + 1;
+    let lettres = '';
+    while (n > 0) {
+      const reste = (n - 1) % 26;
+      lettres = String.fromCharCode(65 + reste) + lettres;
+      n = Math.floor((n - 1) / 26);
+    }
+    return lettres;
+  }
+
+  /** Feuille SpreadsheetML : nombres en <v>, textes en inlineStr, jamais d'élément <f> (M-22). */
+  function feuilleXml(lignes) {
+    const rangees = lignes.map((ligne, i) => {
+      const r = i + 1;
+      const cellules = ligne
+        .map((valeur, j) => {
+          const ref = `${lettresColonne(j)}${r}`;
+          if (typeof valeur === 'number' && Number.isFinite(valeur)) return `<c r="${ref}"><v>${String(valeur)}</v></c>`;
+          if (valeur === null || valeur === undefined || valeur === '') return '';
+          return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${texteXml(valeur)}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${r}">${cellules}</row>`;
+    });
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rangees.join('')}</sheetData></worksheet>`;
+  }
+
+  const ENTETE_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const RELATIONS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const TYPES_RELATIONS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+  /** Parties du classeur : [nom, texte XML], dans l'ordre de l'archive. */
+  function partiesClasseur(nom, lignes) {
+    return [
+      [
+        '[Content_Types].xml',
+        `${ENTETE_XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+      ],
+      ['_rels/.rels', `${ENTETE_XML}<Relationships xmlns="${RELATIONS}"><Relationship Id="rId1" Type="${TYPES_RELATIONS}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      [
+        'xl/workbook.xml',
+        `${ENTETE_XML}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${TYPES_RELATIONS}"><sheets><sheet name="${texteXml(nomFeuille(nom))}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      ],
+      ['xl/_rels/workbook.xml.rels', `${ENTETE_XML}<Relationships xmlns="${RELATIONS}"><Relationship Id="rId1" Type="${TYPES_RELATIONS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
+      ['xl/worksheets/sheet1.xml', feuilleXml(lignes)],
+    ];
+  }
+
+  let tableCrc = null;
+  function crc32(octets) {
+    if (!tableCrc) {
+      tableCrc = new Uint32Array(256);
+      for (let n = 0; n < 256; n += 1) {
+        let c = n;
+        for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        tableCrc[n] = c >>> 0;
+      }
+    }
+    let crc = 0xffffffff;
+    for (let i = 0; i < octets.length; i += 1) crc = tableCrc[(crc ^ octets[i]) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  /** Archive zip sans compression (STORE), noms et contenus en UTF-8, CRC32 exact pour chaque partie. */
+  function archiveZip(parties) {
+    const encodeur = new TextEncoder();
+    const DRAPEAU_UTF8 = 0x0800;
+    const DATE_DOS = 0x0021; // 1er janvier 1980 : aucune date réelle dans le fichier.
+    const morceaux = [];
+    const central = [];
+    let decalage = 0;
+    for (const [nom, texte] of parties) {
+      const n = encodeur.encode(nom);
+      const d = encodeur.encode(texte);
+      const crc = crc32(d);
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(6, DRAPEAU_UTF8, true);
+      local.setUint16(8, 0, true);
+      local.setUint16(10, 0, true);
+      local.setUint16(12, DATE_DOS, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, d.length, true);
+      local.setUint32(22, d.length, true);
+      local.setUint16(26, n.length, true);
+      local.setUint16(28, 0, true);
+      morceaux.push(new Uint8Array(local.buffer), n, d);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true);
+      c.setUint16(4, 20, true);
+      c.setUint16(6, 20, true);
+      c.setUint16(8, DRAPEAU_UTF8, true);
+      c.setUint16(10, 0, true);
+      c.setUint16(12, 0, true);
+      c.setUint16(14, DATE_DOS, true);
+      c.setUint32(16, crc, true);
+      c.setUint32(20, d.length, true);
+      c.setUint32(24, d.length, true);
+      c.setUint16(28, n.length, true);
+      c.setUint32(42, decalage, true);
+      central.push(new Uint8Array(c.buffer), n);
+      decalage += 30 + n.length + d.length;
+    }
+    const tailleCentral = central.reduce((s, m) => s + m.length, 0);
+    const fin = new DataView(new ArrayBuffer(22));
+    fin.setUint32(0, 0x06054b50, true);
+    fin.setUint16(8, parties.length, true);
+    fin.setUint16(10, parties.length, true);
+    fin.setUint32(12, tailleCentral, true);
+    fin.setUint32(16, decalage, true);
+    const tout = [...morceaux, ...central, new Uint8Array(fin.buffer)];
+    const octets = new Uint8Array(tout.reduce((s, m) => s + m.length, 0));
+    let p = 0;
+    for (const m of tout) {
+      octets.set(m, p);
+      p += m.length;
+    }
+    return octets;
+  }
+
+  /**
+   * Octets du classeur d'un tableau exporté : mention nominative (version nominative), ligne de contexte,
+   * en-têtes de colonnes, puis lignes (SPEC-0010 section 6).
+   */
+  function ecrireClasseur(titre, contexte, nominatif, tableau) {
+    const lignes = [...(nominatif ? [[MENTION_NOMINATIVE]] : []), [contexte], tableau.entetes, ...tableau.lignes];
+    return archiveZip(partiesClasseur(titre, lignes));
+  }
+
   // --- Couche DOM --------------------------------------------------------------------------------
 
   /** Élément avec attributs (posés un à un) et enfants (nœuds, ou textes posés comme texte). */
@@ -2219,11 +2695,17 @@
     return { element, valeurs, libelles };
   }
 
-  function creerCarte(document, titre, nom, classe) {
+  /**
+   * Carte de graphique : titre et boutons d'export dans l'en-tête (SPEC-0010 section 1), puis le canvas.
+   * `boutons` : groupe des boutons d'export, à masquer quand le graphique n'est pas affiché.
+   */
+  function creerCarte(document, titre, nom, classe, exporteur) {
     const canvas = creer(document, 'canvas', { 'data-graphique': nom, role: 'img', 'aria-label': titre });
     const entete = creer(document, 'h3', {}, titre);
-    const element = creer(document, 'div', { class: `carte ${classe}` }, entete, creer(document, 'div', { class: 'graphique-cadre' }, canvas));
-    return { element, canvas, titre: entete };
+    const tete = creer(document, 'div', { class: 'entete-export', 'data-entete-export': true }, entete);
+    const element = creer(document, 'div', { class: `carte ${classe}`, 'data-exportable': nom }, tete, creer(document, 'div', { class: 'graphique-cadre' }, canvas));
+    const boutons = exporteur ? exporteur.graphique(element, tete, canvas, () => entete.textContent) : null;
+    return { element, canvas, titre: entete, boutons };
   }
 
   /** Cellules des tableaux à niveaux : texte posé comme texte, en-têtes triables (SPEC-0004 section 6). */
@@ -2329,6 +2811,256 @@
     });
   }
 
+  // --- Exports : couche DOM (SPEC-0010 sections 1, 2, 5 et 7) --------------------------------------
+  // Les API du navigateur (Blob, URL, presse-papiers, ClipboardItem, reportError) sont lues sur
+  // document.defaultView ; la date du jour sur l'horloge injectée. La page écrit dans le presse-papiers
+  // sans jamais le lire (M-31).
+
+  /** Copie d'une configuration : objets simples et tableaux copiés, fonctions et autres objets partagés. */
+  function copieProfonde(valeur) {
+    if (Array.isArray(valeur)) return valeur.map(copieProfonde);
+    if (valeur && typeof valeur === 'object') {
+      const prototype = Object.getPrototypeOf(valeur);
+      if (prototype !== Object.prototype && prototype !== null) return valeur;
+      const copie = {};
+      for (const [cle, v] of Object.entries(valeur)) copie[cle] = copieProfonde(v);
+      return copie;
+    }
+    return valeur;
+  }
+
+  function avecMargeHaute(marge, ajout) {
+    if (typeof marge === 'number') return { top: marge + ajout, right: marge, bottom: marge, left: marge };
+    const objet = marge && typeof marge === 'object' ? marge : {};
+    return { ...objet, top: (Number(objet.top) || 0) + ajout };
+  }
+
+  /**
+   * Configuration du graphique de l'image : celle du graphique affiché, aux couleurs de texte et de grille du
+   * thème clair, sans animation ni interaction, à l'échelle 2, sur fond blanc ; en version nominative, la
+   * mention nominative (MENTION_NOMINATIVE) est dessinée en haut à droite (M-18), dans une marge réservée.
+   */
+  function configurationImage(Chart, graphique, nominatif) {
+    const source = graphique.config || {};
+    const type = source.type || graphique.type;
+    const options = copieProfonde(source.options || {});
+    options.responsive = false;
+    options.maintainAspectRatio = false;
+    options.animation = false;
+    options.devicePixelRatio = 2;
+    options.events = [];
+    delete options.onClick;
+    options.color = TEXTE_THEME_CLAIR;
+    options.borderColor = GRILLE_THEME_CLAIR;
+    if (type !== 'pie' && type !== 'doughnut') {
+      options.scales = options.scales || {};
+      for (const axe of ['x', 'y']) if (!options.scales[axe]) options.scales[axe] = {};
+      for (const echelle of Object.values(options.scales)) {
+        if (!echelle || typeof echelle !== 'object') continue;
+        echelle.ticks = { ...(echelle.ticks || {}), color: TEXTE_THEME_CLAIR };
+        echelle.grid = { ...(echelle.grid || {}), color: GRILLE_THEME_CLAIR };
+        echelle.border = { ...(echelle.border || {}), color: GRILLE_THEME_CLAIR };
+        echelle.title = { ...(echelle.title || {}), color: TEXTE_THEME_CLAIR };
+      }
+    }
+    options.plugins = options.plugins || {};
+    const legende = (options.plugins.legend = options.plugins.legend || {});
+    legende.labels = { ...(legende.labels || {}), color: TEXTE_THEME_CLAIR };
+    const generer = legende.labels.generateLabels;
+    // Piège Chart.js : une entrée de légende sans fontColor est dessinée en noir ; ici, texte du thème clair.
+    if (typeof generer === 'function') legende.labels.generateLabels = (chart) => (generer(chart) || []).map((e) => ({ ...e, fontColor: TEXTE_THEME_CLAIR }));
+    const etiquettes = options.plugins.datalabels;
+    if (etiquettes && typeof etiquettes === 'object' && etiquettes.color === undefined) etiquettes.color = TEXTE_THEME_CLAIR;
+    if (nominatif) options.layout = { ...(options.layout || {}), padding: avecMargeHaute(options.layout && options.layout.padding, 18) };
+    const famille = Chart.defaults && Chart.defaults.font && Chart.defaults.font.family ? Chart.defaults.font.family : 'sans-serif';
+    const extensionImage = {
+      id: 'exportImage',
+      beforeDraw(chart) {
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.fillStyle = BLANC;
+        ctx.fillRect(0, 0, chart.width, chart.height);
+        ctx.restore();
+      },
+      afterDraw(chart) {
+        if (!nominatif) return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.fillStyle = TEXTE_THEME_CLAIR;
+        ctx.font = `bold 11px ${famille}`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillText(MENTION_NOMINATIVE, chart.width - 4, 3);
+        ctx.restore();
+      },
+    };
+    return { type, data: copieProfonde(source.data || graphique.data), options, plugins: [...(source.plugins || []), extensionImage] };
+  }
+
+  /**
+   * PNG d'un graphique affiché (SRV-013) : nouveau graphique sur un canvas hors écran, jamais attaché, de deux
+   * fois la taille affichée, séries et parts masquées reportées, détruit après toBlob. `null` est une erreur.
+   */
+  function produireImage(document, Chart, graphique, nominatif) {
+    return new Promise((resoudre, rejeter) => {
+      let copie = null;
+      try {
+        const affiche = graphique.canvas;
+        const largeur = Math.round((affiche && affiche.clientWidth) || graphique.width || 0);
+        const hauteur = Math.round((affiche && affiche.clientHeight) || graphique.height || 0);
+        if (!largeur || !hauteur) throw new Error('graphique sans dimensions affichées');
+        const canvas = document.createElement('canvas');
+        canvas.width = largeur;
+        canvas.height = hauteur;
+        const configuration = configurationImage(Chart, graphique, nominatif);
+        copie = new Chart(canvas, configuration);
+        if (configuration.type === 'pie' || configuration.type === 'doughnut') {
+          (configuration.data.labels || []).forEach((_, i) => {
+            if (!graphique.getDataVisibility(i) && copie.getDataVisibility(i)) copie.toggleDataVisibility(i);
+          });
+        } else {
+          (configuration.data.datasets || []).forEach((_, i) => copie.setDatasetVisibility(i, graphique.isDatasetVisible(i)));
+        }
+        copie.update();
+        const produite = copie;
+        canvas.toBlob((blob) => {
+          produite.destroy();
+          if (blob) resoudre(blob);
+          else rejeter(new Error('toBlob a rendu null'));
+        }, 'image/png');
+      } catch (erreur) {
+        if (copie) copie.destroy();
+        rejeter(erreur);
+      }
+    });
+  }
+
+  /** Propose un Blob au téléchargement par un lien `download` créé puis retiré aussitôt ; URL révoquée ensuite. */
+  function telechargerBlob(document, horloge, fenetre, blob, nom) {
+    const url = fenetre.URL.createObjectURL(blob);
+    const lien = document.createElement('a');
+    lien.href = url;
+    lien.download = nom;
+    lien.hidden = true;
+    (document.body || document.documentElement).appendChild(lien);
+    try {
+      lien.click();
+    } finally {
+      lien.remove();
+      horloge.setTimeout(() => fenetre.URL.revokeObjectURL(url), 1000);
+    }
+  }
+
+  /**
+   * Boutons d'export d'une vue. `filtres()` rend les filtres actifs de la vue ({ filtre, option }). Une erreur
+   * d'export affiche « L'export a échoué. » près de l'élément, puis est relancée vers la console hors de toute
+   * promesse ; elle ne passe jamais par l'état « données illisibles » de la navigation (ECR-001 RN-11).
+   */
+  function creerExporteur(document, donnees, dependances, filtres) {
+    const { Chart, horloge } = dependances;
+    const nominatif = donnees.version === VERSION_NOMINATIVE;
+    const fenetre = () => document.defaultView || {};
+
+    function signaler(erreur) {
+      const f = fenetre();
+      if (typeof f.reportError === 'function') f.reportError(erreur);
+      else
+        horloge.setTimeout(() => {
+          throw erreur;
+        }, 0);
+    }
+
+    function bouton(type, icone, nom, infobulle) {
+      return creer(document, 'button', { type: 'button', class: 'bouton-export', 'data-export': type, 'aria-label': nom, title: infobulle }, icone);
+    }
+
+    function zoneMessage() {
+      const zone = creer(document, 'p', { class: 'message-export', role: 'status', hidden: true });
+      const temporaire = creerMessageTemporaire(horloge, zone);
+      return {
+        zone,
+        afficher: temporaire.afficher,
+        echec(erreur) {
+          temporaire.afficher(MESSAGE_EXPORT_ECHOUE);
+          signaler(erreur);
+        },
+      };
+    }
+
+    function nom(titre, extension) {
+      return nomFichierExport(titre, filtres(), dateDuJour(horloge), nominatif, extension);
+    }
+
+    /** « Télécharger » et « Copier » d'une carte de graphique (section 2) ; rend le groupe de boutons. */
+    function graphique(element, tete, canvas, titre) {
+      const telecharger = bouton('telecharger', '⭳', 'Télécharger', "Télécharger l'image (PNG)");
+      const copier = bouton('copier', '⧉', 'Copier', "Copier l'image");
+      const groupe = creer(document, 'div', { class: 'boutons-export' }, telecharger, copier);
+      tete.appendChild(groupe);
+      const message = zoneMessage();
+      element.appendChild(message.zone);
+      const image = () => {
+        const affiche = typeof Chart.getChart === 'function' ? Chart.getChart(canvas) : null;
+        if (!affiche) return Promise.reject(new Error('graphique introuvable'));
+        return produireImage(document, Chart, affiche, nominatif);
+      };
+      telecharger.addEventListener('click', () => {
+        const nomFichier = nom(titre(), 'png');
+        image()
+          .then((blob) => telechargerBlob(document, horloge, fenetre(), blob, nomFichier))
+          .catch((erreur) => message.echec(erreur));
+      });
+      copier.addEventListener('click', () => {
+        const f = fenetre();
+        const presse = f.navigator && f.navigator.clipboard;
+        const Element = f.ClipboardItem;
+        if (!presse || typeof presse.write !== 'function' || typeof Element !== 'function') {
+          message.afficher(MESSAGE_COPIE_IMPOSSIBLE);
+          return;
+        }
+        // Le ClipboardItem reçoit la promesse de l'image, créée dans le geste de l'utilisateur.
+        const production = image();
+        let ecriture;
+        try {
+          ecriture = Promise.resolve(presse.write([new Element({ 'image/png': production })]));
+        } catch (erreur) {
+          ecriture = Promise.reject(erreur);
+        }
+        Promise.allSettled([production, ecriture]).then(([p, e]) => {
+          if (p.status === 'rejected') message.echec(p.reason);
+          else if (e.status === 'rejected') message.afficher(MESSAGE_COPIE_IMPOSSIBLE);
+          else message.afficher(MESSAGE_IMAGE_COPIEE);
+        });
+      });
+      return groupe;
+    }
+
+    /**
+     * « Exporter en Excel » d'un tableau « Détail… » ou d'un panneau (sections 3 et 4) : `titre` est l'élément
+     * de titre affiché, `produire()` rend le tableau exporté depuis le modèle de vue. Rend l'en-tête (titre et
+     * bouton) et la zone de message, à placer dans l'élément exportable.
+     */
+    function tableau(titre, produire) {
+      const excel = bouton('excel', 'Exporter en Excel', 'Exporter en Excel', 'Exporter en Excel (.xlsx)');
+      const tete = creer(document, 'div', { class: 'entete-export', 'data-entete-export': true }, titre, creer(document, 'div', { class: 'boutons-export' }, excel));
+      const message = zoneMessage();
+      excel.addEventListener('click', () => {
+        try {
+          const texteTitre = titre.textContent;
+          const actifs = filtres();
+          const octets = ecrireClasseur(texteTitre, ligneContexte(texteTitre, actifs, donnees.meta), nominatif, produire());
+          const f = fenetre();
+          telechargerBlob(document, horloge, f, new f.Blob([octets], { type: TYPE_XLSX }), nomFichierExport(texteTitre, actifs, dateDuJour(horloge), nominatif, 'xlsx'));
+        } catch (erreur) {
+          message.echec(erreur);
+        }
+      });
+      return { tete, message: message.zone };
+    }
+
+    return { graphique, tableau };
+  }
+
   /**
    * Entrées de légende d'un camembert. Chart.js dessine le texte d'une entrée avec sa fontColor : sans elle,
    * le texte prend la couleur restée sur le canvas (noir), illisible en thème sombre.
@@ -2406,6 +3138,13 @@
     const publique = donnees.version === 'public';
     let etat = etatInitialDepartement();
     let modele = modeleDepartement(donnees, etat, moteur);
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialDepartement(), [
+        ['periode', 'Période', modele.filtres.periode],
+        ['pole', 'Pôle OGUR', modele.filtres.pole],
+        ['perimetre', 'Regroupements', optionsDeChoix(CHOIX_REGROUPEMENTS)],
+      ]),
+    );
     const outils = outilsTableau(document);
     const { cellule, ligneMessage, chevron } = outils;
     const enteteTriable = (niveau, colonne, libelle) => outils.enteteTriable(etat, niveau, colonne, libelle);
@@ -2416,7 +3155,7 @@
     // Filtres
     const listePeriode = creerListe(document, 'filtre-periode', 'periode', modele.filtres.periode);
     const listePole = creerListe(document, 'filtre-pole', 'pole', modele.filtres.pole);
-    const boutons = creerBoutons(document, 'perimetre', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.perimetre);
+    const boutons = creerBoutons(document, 'perimetre', CHOIX_REGROUPEMENTS, etat.perimetre);
     const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
     const mention = creer(document, 'p', { class: 'indication mention', 'data-mention-cumul': true, hidden: true });
     racineVue.appendChild(
@@ -2442,7 +3181,7 @@
     racineVue.appendChild(tuiles.element);
 
     // Graphiques
-    const carte = (titre, nom, classe) => creerCarte(document, titre, nom, classe);
+    const carte = (titre, nom, classe) => creerCarte(document, titre, nom, classe, exporteur);
     const carteGroupes = carte("Répartition par groupe d'activité", 'groupes', 'carte-groupes');
     const totalGroupes = creer(document, 'p', { class: 'total-graphique' });
     carteGroupes.element.appendChild(totalGroupes);
@@ -2454,12 +3193,14 @@
 
     // Tableau
     const tableau = creer(document, 'table', { class: 'tableau-detail' });
+    const exportDetail = exporteur.tableau(creer(document, 'h3', {}, 'Détail par regroupement (Parent)'), () => exportDepartement(modele, publique));
     racineVue.appendChild(
       creer(
         document,
         'section',
-        { class: 'carte carte-tableau', 'data-section': 'detail' },
-        creer(document, 'h3', {}, 'Détail par regroupement (Parent)'),
+        { class: 'carte carte-tableau', 'data-section': 'detail', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
         creer(document, 'div', { class: 'tableau-defilant' }, tableau),
       ),
     );
@@ -2876,6 +3617,14 @@
     const publique = donnees.version === 'public';
     let etat = etatInitialCdv();
     let modele = modeleCdv(donnees, etat, moteur);
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialCdv(), [
+        ['periode', 'Période', modele.filtres.periode],
+        ['pole', 'Pôle OGUR', modele.filtres.pole],
+        ['perimetre', 'Périmètre', Object.entries(PERIMETRES_CDV).map(([valeur, p]) => ({ valeur, libelle: p.libelle }))],
+        ['regroupements', 'Regroupements', optionsDeChoix(CHOIX_REGROUPEMENTS)],
+      ]),
+    );
     const outils = outilsTableau(document);
     const { cellule, ligneMessage, chevron } = outils;
 
@@ -2886,7 +3635,7 @@
     const listePeriode = creerListe(document, 'cdv-filtre-periode', 'periode', modele.filtres.periode);
     const listePole = creerListe(document, 'cdv-filtre-pole', 'pole', modele.filtres.pole);
     const boutonsPerimetre = creerBoutons(document, 'perimetre', Object.entries(PERIMETRES_CDV).map(([valeur, p]) => [valeur, p.libelle]), etat.perimetre);
-    const boutonsRegroupements = creerBoutons(document, 'regroupements', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.regroupements);
+    const boutonsRegroupements = creerBoutons(document, 'regroupements', CHOIX_REGROUPEMENTS, etat.regroupements);
     const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
     const mention = creer(document, 'p', { class: 'indication mention', 'data-mention-cumul': true, hidden: true });
     racineVue.appendChild(
@@ -2911,20 +3660,20 @@
     function texte(classe, attributs) {
       return creer(document, 'p', { class: classe, ...(attributs || {}) });
     }
-    const carteBarres = creerCarte(document, 'JH par CDV', 'jh_par_cdv', 'carte-parents');
+    const carteBarres = creerCarte(document, 'JH par CDV', 'jh_par_cdv', 'carte-parents', exporteur);
     const messageBarre = texte('message-barre', { role: 'status', hidden: true });
     carteBarres.element.appendChild(messageBarre);
-    const carteRepartition = creerCarte(document, 'Répartition des JH entre les 9 CDV', 'repartition_cdv', 'carte-groupes');
+    const carteRepartition = creerCarte(document, 'Répartition des JH entre les 9 CDV', 'repartition_cdv', 'carte-groupes', exporteur);
     const legendeRepartition = texte('total-graphique');
     const contexteRepartition = texte('legende-graphique');
     const indicationRepartition = texte('indication');
     const messagePart = texte('message-barre', { role: 'status', hidden: true });
     carteRepartition.element.append(legendeRepartition, contexteRepartition, messagePart, indicationRepartition);
-    const carteFocus = creerCarte(document, 'Focus CDV 8', 'focus_cdv8', 'carte-focus');
+    const carteFocus = creerCarte(document, 'Focus CDV 8', 'focus_cdv8', 'carte-focus', exporteur);
     const messageFocus = texte('legende-graphique', { hidden: true });
     const indicationFocus = texte('indication');
     carteFocus.element.append(messageFocus, indicationFocus);
-    const carteEvolution = creerCarte(document, 'Évolution des CDV', 'evolution_cdv', 'carte-evolution');
+    const carteEvolution = creerCarte(document, 'Évolution des CDV', 'evolution_cdv', 'carte-evolution', exporteur);
     const indicationEvolution = texte('indication');
     carteEvolution.element.appendChild(indicationEvolution);
     racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteBarres.element, carteRepartition.element, carteFocus.element, carteEvolution.element));
@@ -2933,8 +3682,17 @@
     const titreDetail = creer(document, 'h3', {});
     const indicationDetail = texte('indication');
     const tableau = creer(document, 'table', { class: 'tableau-detail tableau-cdv' });
+    const exportDetail = exporteur.tableau(titreDetail, () => exportCdv(modele, publique));
     racineVue.appendChild(
-      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail-cdv' }, titreDetail, indicationDetail, creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+      creer(
+        document,
+        'section',
+        { class: 'carte carte-tableau', 'data-section': 'detail-cdv', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
+        indicationDetail,
+        creer(document, 'div', { class: 'tableau-defilant' }, tableau),
+      ),
     );
 
     // --- Graphiques Chart.js ---
@@ -3348,6 +4106,14 @@
     const publique = donnees.version === 'public';
     let etat = etatInitialProjet();
     let modele = modeleProjet(donnees, etat, moteur);
+    // Le terme de recherche n'est pas un filtre : il n'entre ni dans le nom ni dans la ligne de contexte.
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialProjet(), [
+        ['cdv', 'CDV', modele.filtres.cdv],
+        ['periode', 'Période', modele.filtres.periode],
+        ['pole', 'Pôle OGUR', modele.filtres.pole],
+      ]),
+    );
     const outils = outilsTableau(document);
     const { cellule, ligneMessage, chevron } = outils;
     const texte = (classe, attributs, contenu) => creer(document, 'p', { class: classe, ...(attributs || {}) }, contenu);
@@ -3387,14 +4153,14 @@
     racineVue.appendChild(zonePanneaux);
 
     // Graphiques
-    const carteNombre = creerCarte(document, 'Répartition du nombre de projets', 'repartition_nombre', 'carte-repartition');
+    const carteNombre = creerCarte(document, 'Répartition du nombre de projets', 'repartition_nombre', 'carte-repartition', exporteur);
     const messageNombre = texte('legende-graphique', { hidden: true });
     carteNombre.element.appendChild(messageNombre);
-    const carteConsomme = creerCarte(document, 'Répartition du consommé', 'repartition_consomme', 'carte-repartition');
+    const carteConsomme = creerCarte(document, 'Répartition du consommé', 'repartition_consomme', 'carte-repartition', exporteur);
     const messageConsomme = texte('legende-graphique', { hidden: true });
     carteConsomme.element.appendChild(messageConsomme);
-    const carteActifs = creerCarte(document, 'Nombre de projets actifs par mois', 'projets_actifs_mois', 'carte-evolution');
-    const carteMois = creerCarte(document, 'Consommé projets par mois', 'consomme_mois', 'carte-evolution');
+    const carteActifs = creerCarte(document, 'Nombre de projets actifs par mois', 'projets_actifs_mois', 'carte-evolution', exporteur);
+    const carteMois = creerCarte(document, 'Consommé projets par mois', 'consomme_mois', 'carte-evolution', exporteur);
     racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteNombre.element, carteConsomme.element, carteActifs.element, carteMois.element));
 
     // Détails des projets : boutons, recherche, tableau.
@@ -3404,12 +4170,14 @@
     const boutonDeplier = creer(document, 'button', { type: 'button', class: 'bouton-perimetre', 'data-action': 'tout-deplier' }, 'Tout déplier');
     const boutonReplier = creer(document, 'button', { type: 'button', class: 'bouton-perimetre', 'data-action': 'tout-replier' }, 'Tout replier');
     const tableau = creer(document, 'table', { class: 'tableau-detail tableau-projets' });
+    const exportDetail = exporteur.tableau(creer(document, 'h3', {}, 'Détails des projets'), () => exportProjet(modele, publique));
     racineVue.appendChild(
       creer(
         document,
         'section',
-        { class: 'carte carte-tableau', 'data-section': 'detail-projets' },
-        creer(document, 'h3', {}, 'Détails des projets'),
+        { class: 'carte carte-tableau', 'data-section': 'detail-projets', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
         creer(document, 'div', { class: 'barre-outils' }, creer(document, 'div', { class: 'boutons' }, boutonDeplier, boutonReplier), champRecherche, compteur),
         creer(document, 'div', { class: 'tableau-defilant' }, tableau),
       ),
@@ -3617,8 +4385,9 @@
 
     function rendrePanneau(nom) {
       const p = modele.panneaux[nom];
-      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': nom });
-      conteneur.appendChild(creer(document, 'h3', {}, p.titre));
+      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': nom, 'data-exportable': `panneau-${nom}` });
+      const exportPanneau = exporteur.tableau(creer(document, 'h3', {}, p.titre), () => exportPanneauProjet(nom, panneauExporte(nom), publique));
+      conteneur.append(exportPanneau.tete, exportPanneau.message);
       if (p.alerte) conteneur.appendChild(texte('message-alerte', { role: 'alert' }, p.alerte));
       if (p.message) {
         conteneur.appendChild(texte('legende-graphique', {}, p.message));
@@ -3673,6 +4442,16 @@
         ),
       );
       return conteneur;
+    }
+
+    /**
+     * Panneau exporté, liste complète (SPEC-0010 section 4) : pour Études distinctes en version nominative, le
+     * modèle est recalculé avec toutes les études dépliées, par la fonction du dépliage de l'écran.
+     */
+    function panneauExporte(nom) {
+      if (nom !== 'etudes' || publique || !modele.panneaux.etudes) return modele.panneaux[nom];
+      const toutes = modele.panneaux.etudes.lignes.map((l) => ['etudes', l.cle]);
+      return modeleProjet(donnees, { ...etat, panneaux_deplies: [...(etat.panneaux_deplies || []).filter(([n]) => n !== 'etudes'), ...toutes] }, moteur).panneaux.etudes;
     }
 
     function sousTableauCollaborateursProjet(collaborateurs, largeur) {
@@ -3921,6 +4700,12 @@
     const { moteur, Chart } = dependances;
     let etat = etatInitialObc();
     let modele = modeleObc(donnees, etat, moteur);
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialObc(), [
+        ['periode', 'Période', modele.filtres.periode],
+        ['pole', 'Pôle OGUR', modele.filtres.pole],
+      ]),
+    );
     const { cellule, ligneMessage } = outilsTableau(document);
     const texte = (classe, attributs) => creer(document, 'p', { class: classe, ...(attributs || {}) });
 
@@ -3939,19 +4724,28 @@
     ]);
     racineVue.appendChild(tuiles.element);
 
-    const carteCv = creerCarte(document, 'Consommé vs prévision', 'consomme_vs_prevision', 'carte-obc');
-    const carteProjection = creerCarte(document, 'Projection à l’année', 'projection', 'carte-obc');
+    const carteCv = creerCarte(document, 'Consommé vs prévision', 'consomme_vs_prevision', 'carte-obc', exporteur);
+    const carteProjection = creerCarte(document, 'Projection à l’année', 'projection', 'carte-obc', exporteur);
     const messageProjection = texte('legende-graphique', { hidden: true });
     const indicationProjection = texte('indication');
     const mentionProjection = texte('indication mention', { hidden: true });
     carteProjection.element.append(messageProjection, indicationProjection, mentionProjection);
-    const carteEvolution = creerCarte(document, 'Évolution mensuelle des OBC', 'evolution_obc', 'carte-evolution');
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle des OBC', 'evolution_obc', 'carte-evolution', exporteur);
     racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteCv.element, carteProjection.element, carteEvolution.element));
 
     const tableau = creer(document, 'table', { class: 'tableau-detail tableau-obc' });
     const indicationTableau = texte('indication');
+    const exportDetail = exporteur.tableau(creer(document, 'h3', {}, 'Détail par objet de coût'), () => exportObc(modele));
     racineVue.appendChild(
-      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail-obc' }, creer(document, 'h3', {}, 'Détail par objet de coût'), indicationTableau, creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+      creer(
+        document,
+        'section',
+        { class: 'carte carte-tableau', 'data-section': 'detail-obc', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
+        indicationTableau,
+        creer(document, 'div', { class: 'tableau-defilant' }, tableau),
+      ),
     );
 
     // --- Graphiques Chart.js ---
@@ -4064,6 +4858,8 @@
       tuiles.valeurs.ecart.style.color = modele.couleurs.ecart || '';
       const p = modele.projection;
       carteProjection.canvas.parentNode.hidden = Boolean(p.message);
+      // Pas d'export tant que la projection est remplacée par son message (SPEC-0010, cas limites).
+      carteProjection.boutons.hidden = Boolean(p.message);
       messageProjection.textContent = p.message || '';
       messageProjection.hidden = !p.message;
       indicationProjection.textContent = p.message ? '' : p.indication;
@@ -4073,10 +4869,7 @@
       indicationTableau.textContent = p.indication;
     }
 
-    const ENTETES = [
-      'Objet de coût', 'JH interne', 'JH AT', 'Total consommé', 'Projection fin d’année', 'Budget interne', 'Budget AT', 'Budget annuel validé', 'Prévision',
-      'Écart', 'Écart interne', 'Écart AT', 'Écart projeté', '% budget',
-    ];
+    const ENTETES = ENTETES_OBC;
 
     function lignePoste(ligne) {
       const tr = creer(
@@ -4225,6 +5018,13 @@
     const ouvrirVue = typeof dependances.ouvrirVue === 'function' ? dependances.ouvrirVue : () => {};
     let etat = etatInitialCollaborateur();
     let modele = modeleCollaborateur(donnees, etat, moteur);
+    // Le collaborateur choisi est un filtre actif : son nom entre dans le nom des fichiers (M-30 (b)).
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialCollaborateur(), [
+        ['collaborateur', 'Collaborateur', modele.filtres.collaborateur],
+        ['periode', 'Période', modele.filtres.periode],
+      ]),
+    );
     const categories = categoriesCollaborateur(donnees, (requete) => moteur.agreger(donnees.table, requete));
     const { cellule, ligneMessage, chevron } = outilsTableau(document);
     const texte = (classe, attributs, contenu) => creer(document, 'p', { class: classe, ...(attributs || {}) }, contenu);
@@ -4259,15 +5059,23 @@
       tuiles.element.appendChild(bouton);
     }
     const zonePanneaux = creer(document, 'div', { class: 'panneaux' });
-    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_collaborateur', 'carte-evolution');
-    const carteParents = creerCarte(document, 'Répartition par regroupement (Parent)', 'parents_collaborateur', 'carte-parents');
-    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_collaborateur', 'carte-groupes');
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_collaborateur', 'carte-evolution', exporteur);
+    const carteParents = creerCarte(document, 'Répartition par regroupement (Parent)', 'parents_collaborateur', 'carte-parents', exporteur);
+    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_collaborateur', 'carte-groupes', exporteur);
     const tableau = creer(document, 'table', { class: 'tableau-detail tableau-collaborateur' });
+    const exportDetail = exporteur.tableau(creer(document, 'h3', {}, 'Détail par regroupement (Parent)'), () => exportCollaborateur(modele));
     fiche.append(
       tuiles.element,
       zonePanneaux,
       creer(document, 'div', { class: 'graphiques' }, carteEvolution.element, carteParents.element, carteCategories.element),
-      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail' }, creer(document, 'h3', {}, 'Détail par regroupement (Parent)'), creer(document, 'div', { class: 'tableau-defilant' }, tableau)),
+      creer(
+        document,
+        'section',
+        { class: 'carte carte-tableau', 'data-section': 'detail', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
+        creer(document, 'div', { class: 'tableau-defilant' }, tableau),
+      ),
     );
 
     // --- Graphiques Chart.js : créés au montage, fiche encore masquée (comme la Vue Prestataire), pour qu'une
@@ -4323,7 +5131,8 @@
 
     function rendrePanneau(c) {
       const p = c.panneau;
-      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': String(c.rang) }, creer(document, 'h3', {}, p.titre));
+      const exportPanneau = exporteur.tableau(creer(document, 'h3', {}, p.titre), () => exportPanneauCategorie(p));
+      const conteneur = creer(document, 'section', { class: 'carte panneau', 'data-panneau': String(c.rang), 'data-exportable': `panneau-${c.rang}` }, exportPanneau.tete, exportPanneau.message);
       if (p.alerte) conteneur.appendChild(texte('message-alerte', { role: 'alert' }, p.alerte));
       if (p.message) {
         conteneur.appendChild(texte('legende-graphique', {}, p.message));
@@ -4489,6 +5298,13 @@
     const ouvrirVue = typeof dependances.ouvrirVue === 'function' ? dependances.ouvrirVue : () => {};
     let etat = etatInitialPrestataire();
     let modele = modelePrestataire(donnees, etat, moteur);
+    const exporteur = creerExporteur(document, donnees, dependances, () =>
+      filtresActifs(etat, etatInitialPrestataire(), [
+        ['periode', 'Période', modele.filtres.periode],
+        ['pole', 'Pôle OGUR', modele.filtres.pole],
+        ['regroupements', 'Regroupements', optionsDeChoix(CHOIX_REGROUPEMENTS)],
+      ]),
+    );
     const { cellule, ligneMessage } = outilsTableau(document);
 
     const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'prestataire', 'aria-labelledby': 'titre-vue-prestataire' });
@@ -4496,7 +5312,7 @@
 
     const listePeriode = creerListe(document, 'prestataire-filtre-periode', 'periode', modele.filtres.periode);
     const listePole = creerListe(document, 'prestataire-filtre-pole', 'pole', modele.filtres.pole);
-    const boutons = creerBoutons(document, 'regroupements', [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']], etat.regroupements);
+    const boutons = creerBoutons(document, 'regroupements', CHOIX_REGROUPEMENTS, etat.regroupements);
     const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
     racineVue.append(
       creer(document, 'div', { class: 'filtres' }, filtreListe(document, listePeriode, 'Période'), filtreListe(document, listePole, 'Pôle OGUR'), filtreBoutons(document, 'Regroupements', boutons)),
@@ -4506,16 +5322,24 @@
     const tuiles = creerTuiles(document, [['prestataires', 'Prestataires distincts'], ['total_jh', 'Total JH'], ['projets_suivis', 'Projets suivis'], ['part_departement', 'Part du département']]);
     racineVue.appendChild(tuiles.element);
 
-    const carteParents = creerCarte(document, 'Répartition par regroupement', 'parents_prestataire', 'carte-parents');
-    const carteGroupes = creerCarte(document, "Répartition par groupe d'activité", 'groupes_prestataire', 'carte-groupes');
-    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_prestataire', 'carte-groupes');
-    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_prestataire', 'carte-evolution');
+    const carteParents = creerCarte(document, 'Répartition par regroupement', 'parents_prestataire', 'carte-parents', exporteur);
+    const carteGroupes = creerCarte(document, "Répartition par groupe d'activité", 'groupes_prestataire', 'carte-groupes', exporteur);
+    const carteCategories = creerCarte(document, 'Répartition Projets / Activités projets terminés / Autres activités', 'categories_prestataire', 'carte-groupes', exporteur);
+    const carteEvolution = creerCarte(document, 'Évolution mensuelle', 'evolution_prestataire', 'carte-evolution', exporteur);
     racineVue.appendChild(creer(document, 'div', { class: 'graphiques' }, carteParents.element, carteGroupes.element, carteCategories.element, carteEvolution.element));
 
     const tableauDetail = creer(document, 'table', { class: 'tableau-detail tableau-prestataires' });
     const tableauCroisement = creer(document, 'table', { class: 'tableau-detail tableau-croisement' });
+    const exportDetail = exporteur.tableau(creer(document, 'h3', {}, 'Détail par prestataire'), () => exportPrestataire(modele));
     racineVue.append(
-      creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'detail_prestataires' }, creer(document, 'h3', {}, 'Détail par prestataire'), creer(document, 'div', { class: 'tableau-defilant' }, tableauDetail)),
+      creer(
+        document,
+        'section',
+        { class: 'carte carte-tableau', 'data-section': 'detail_prestataires', 'data-exportable': 'detail' },
+        exportDetail.tete,
+        exportDetail.message,
+        creer(document, 'div', { class: 'tableau-defilant' }, tableauDetail),
+      ),
       creer(document, 'section', { class: 'carte carte-tableau', 'data-section': 'croisement' }, creer(document, 'h3', {}, 'Croisement prestataire × projet'), creer(document, 'div', { class: 'tableau-defilant' }, tableauCroisement)),
     );
 
@@ -4813,6 +5637,7 @@
     etatInitialPrestataire,
     modelePrestataire,
     demarrer,
+    COULEURS_THEME_CLAIR,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

@@ -347,6 +347,47 @@ body {
   font-size: 1rem;
 }
 
+/* Exports (SPEC-0010) : titre et boutons dans l'en-tête de la carte, message temporaire près de l'élément. */
+.entete-export {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.boutons-export {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+/* L'attribut hidden doit l'emporter sur display: flex (projection OBC en mois isolé, SPEC-0010). */
+.boutons-export[hidden] {
+  display: none;
+}
+
+.bouton-export {
+  padding: 2px 8px;
+  border: 1px solid var(--neutre-bordure);
+  border-radius: 4px;
+  background: var(--neutre-surface);
+  color: var(--neutre-texte);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.bouton-export:hover {
+  background: color-mix(in srgb, var(--survol) 25%, var(--neutre-surface));
+}
+
+.message-export {
+  margin: 0 0 8px;
+  padding: 4px 10px;
+  border-left: 4px solid var(--secondaire);
+  font-size: 0.9rem;
+}
+
 .graphique-cadre {
   position: relative;
   height: 320px;
