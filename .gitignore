@@ -39,6 +39,7 @@ htmlcov/
 *.xlsm
 *.pptx
 *_NOMINATIF.*
+*_PERSONNEL.*
 *.zip
 import_*/
 Export_*/

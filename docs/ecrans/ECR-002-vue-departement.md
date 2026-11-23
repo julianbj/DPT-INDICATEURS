@@ -9,6 +9,7 @@ statut: actif
 - **Accès** : tout destinataire de la page ([ECR-001](ECR-001-coquille-du-site.md)).
   - Version nominative : le niveau collaborateur du tableau et le classement des collaborateurs y figurent.
   - Version publique : ces deux éléments sont **absents du HTML** ; la colonne Effectif des activités affiche « — » et les activités ne se déplient pas.
+  - Page individuelle ([ECR-008](ECR-008-page-individuelle.md), [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md)) : la vue est réutilisée deux fois, en mode public, sur la composition publique complète embarquée (la même que celle de la page publique) et sans bouton d'export. Elle n'a pas de filtre Pôle : le pôle est fixé à celui du titulaire dans « Mon équipe », et à « Tous les pôles OGUR » dans « Notre département ».
 - **États** :
   - **initial** : tous les mois, tous les pôles, tous les regroupements, aucune ligne dépliée ; ces filtres sont propres à la vue ;
   - **sélection vide** : tuiles à 0 (sauf la tuile Effectif, à « — » en version publique quand le pôle choisi est `Autres pôles`), graphiques vides, tableau avec « Aucune donnée pour cette sélection. », classement vide ;
@@ -76,3 +77,4 @@ Aucun : la vue ne comporte que des listes de choix fermées, sans saisie libre.
 | [SPEC-0004](../specs/0004-vue-departement.md) | Révision du 2026-11-13 : activités de total nul omises au niveau 2 ; filtre Période public limité aux mois publiés ([ADR-0006](../decisions/0006-mois-non-publies-et-portee-du-scan.md)) |
 | [SPEC-0008](../specs/0008-vue-collaborateur.md) | Lignes du classement cliquables : elles ouvrent la fiche du collaborateur dans la Vue Collaborateur ; RN-9 retirée, remplacée par RN-10 ; les lignes de collaborateur du tableau (niveau 3) n'ouvrent pas la fiche |
 | [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les trois graphiques, « Exporter en Excel » sur le tableau ; le classement n'a pas de bouton d'export ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |
+| [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) | Vue réutilisée en mode public dans la page individuelle ([ECR-008](ECR-008-page-individuelle.md), « Mon équipe » et « Notre département ») : pôle fixé, sans filtre Pôle ni bouton d'export ; vue inchangée dans les deux pages |

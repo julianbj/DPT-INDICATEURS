@@ -5,7 +5,8 @@
 # Données protégées : exports Sciforma (import_*/, *.xlsx), table des bascules (config/bascules_pole.toml),
 # liste d'exceptions du scan anti-fuite (config/exceptions_antifuite.toml, mots issus de noms — M-23),
 # données et pages générées de l'ancien outil (site/data_*.js, Indicateurs_*.html), pages générées (sortie/),
-# présentations (*.pptx) et fichiers exportés depuis la page nominative (*_NOMINATIF.*) — M-32.
+# présentations (*.pptx) et fichiers exportés depuis la page nominative (*_NOMINATIF.*) — M-32,
+# exports individuels remis aux collaborateurs (*_PERSONNEL.*) — M-41, décision n° 24.
 # Autorisé : `mise run …` (la génération lit les sources et n'affiche que des agrégats sans nom), `ls`,
 # `git check-ignore` (ne lit pas le contenu).
 # Protège contre l'erreur, pas contre un contournement délibéré.
@@ -27,7 +28,7 @@ if [[ "$cmd" != *$'\n'* && "$cmd" != *'<<'* ]] \
 fi
 
 # Barre oblique facultative : `cd import_charges` est aussi visé.
-motif='\bimport_(?:charges|planif|OBC)\b|\bExport_[\w-]+|(?<![\w.-])sortie/|\.xlsx\b|\.pptx\b|_NOMINATIF\.\w+|\.xlsm\b|bascules_pole\.toml\b|exceptions_antifuite\.toml\b|data_(?:nominatif|public)\.js\b|Indicateurs_[^\s/]*\.html\b'
+motif='\bimport_(?:charges|planif|OBC)\b|\bExport_[\w-]+|(?<![\w.-])sortie/|\.xlsx\b|\.pptx\b|_NOMINATIF\.\w+|_PERSONNEL\.\w+|\.xlsm\b|bascules_pole\.toml\b|exceptions_antifuite\.toml\b|data_(?:nominatif|public)\.js\b|Indicateurs_[^\s/]*\.html\b'
 if hit=$(grep -oP "$motif" <<<"$cmd" | head -n 1) && [ -n "$hit" ]; then
   {
     echo "Bloqué par .claude/hooks/protect-donnees.sh : la commande vise des données réelles nominatives (${hit})."

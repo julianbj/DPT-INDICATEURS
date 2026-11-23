@@ -10,7 +10,7 @@ statut: actif
   - navigation entre les vues livrées ;
   - pied de page de traçabilité.
 
-  Il existe en deux versions, nominative et publique, produites par le même gabarit ([SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md)).
+  Il existe en deux versions, nominative et publique, produites par le même gabarit ([SPEC-0003](../specs/0003-squelette-du-site-et-livrables-html.md)). Le même gabarit produit aussi la page individuelle, troisième version (`individuel`), qui a sa propre fiche ([ECR-008](ECR-008-page-individuelle.md), [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md)) : son en-tête, sa navigation et ses vues y sont décrits. La coquille des pages nominative et publique n'en est pas modifiée.
 - **Accès** : la page est un fichier autonome ouvert par double-clic (`file://`), sans authentification. La version nominative est réservée à un usage interne. Sa protection repose sur sa diffusion : bandeau, nom de fichier et dossier distincts (menace M-18). La version publique ne contient aucune donnée nominative. Il n'y a pas d'état « accès refusé » : un destinataire voit tout ce que contient le fichier qu'il a reçu.
 - **États** :
   - **chargement** : le sous-titre affiche « Chargement des données… » jusqu'à la fin du premier rendu de la vue initiale ; la page ne reste jamais dans cet état, ni après un succès, ni après une erreur ;
@@ -84,3 +84,4 @@ Tous les départs de cet écran, y compris les erreurs. Il n'y a ni retour, ni a
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Donnée `vues` : sixième entrée « Vue Prestataire », après « Vue Collaborateur », dans la version nominative seulement ; RN-6 étendue au nom d'un prestataire et au bouton de retour |
 | [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Section « Exports » : règles communes des boutons d'export des vues (emplacement, nom des fichiers, `_NOMINATIF`, lignes d'en-tête de l'Excel dont la ligne de contexte, messages) ; actions d'export ; RN-7 à RN-11 |
 | [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Décisions de sécurité du 2026-11-19 (modèle de menaces, n° 9, 10, 12) : mention « NOMINATIF — usage interne » dessinée dans l'image en version nominative ; « Copier » gardé dans les deux versions, en écriture seule ; libellé de filtre vide omis du nom ; nom du collaborateur ou du prestataire choisi gardé dans le nom |
+| [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) | Rôle : le gabarit produit une troisième version, la page individuelle, décrite par [ECR-008](ECR-008-page-individuelle.md) ; coquille des pages nominative et publique inchangée |
