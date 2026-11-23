@@ -24,6 +24,10 @@ seulement (comme `masquage.py`).
 
 Un message d'arrêt donne le type de correspondance et la zone, jamais le terme trouvé ; aucune entrée de la
 liste d'exceptions n'est jamais citée.
+
+Les mêmes zones et la même comparaison servent à la présentation du mois (SRV-016) et aux exports individuels
+(SRV-019, SPEC-0012 section 7) : partie publique d'un bloc (`zones_bloc`) avec les termes de toute la table, puis
+chaque page avec les termes des autres collaborateurs et l'identifiant du titulaire (`termes_individuels`).
 """
 
 import hashlib
@@ -156,7 +160,17 @@ class Termes:
     mots: re.Pattern[str] | None
 
 
-def termes(table: Sequence[LigneFaits]) -> Termes:
+@dataclass(frozen=True)
+class _Releve:
+    """Termes pliés tirés de lignes de la table, avant compilation."""
+
+    noms: frozenset[str]
+    mots: frozenset[str]
+    identifiants: frozenset[str]
+    trigrammes: frozenset[str]
+
+
+def _relever(table: Sequence[LigneFaits]) -> _Releve:
     noms: set[str] = set()
     mots: set[str] = set()
     identifiants: set[str] = set()
@@ -173,12 +187,42 @@ def termes(table: Sequence[LigneFaits]) -> Termes:
         prefixe, separateur, _ = plie.partition("_at_")
         if separateur and len(prefixe) >= _LONGUEUR_MINIMALE:
             trigrammes.add(prefixe)
+    return _Releve(
+        frozenset(noms), frozenset(mots), frozenset(identifiants), frozenset(trigrammes)
+    )
+
+
+def _compiler(releve: _Releve) -> Termes:
     # Un mot qui est aussi un trigramme est classé trigramme : il n'est pas exceptable.
     return Termes(
-        _motif(noms),
-        _motif(identifiants),
-        _motif(trigrammes),
-        _motif(mots - trigrammes),
+        _motif(releve.noms),
+        _motif(releve.identifiants),
+        _motif(releve.trigrammes),
+        _motif(releve.mots - releve.trigrammes),
+    )
+
+
+def termes(table: Sequence[LigneFaits]) -> Termes:
+    return _compiler(_relever(table))
+
+
+def termes_individuels(table: Sequence[LigneFaits], titulaire: str) -> Termes:
+    """Termes du scan d'une page individuelle (SRV-019, SPEC-0012 section 7, décision n° 21).
+
+    Ceux de tous les collaborateurs autres que le titulaire `titulaire` (identifiant), prestataires compris,
+    plus l'identifiant du titulaire ; les termes égaux au nom complet ou à un mot du nom du titulaire ne sont
+    pas cherchés.
+    """
+    autres = _relever([lg for lg in table if lg.id_collaborateur != titulaire])
+    propres = _relever([lg for lg in table if lg.id_collaborateur == titulaire])
+    exclus = propres.noms | propres.mots
+    return _compiler(
+        _Releve(
+            autres.noms - exclus,
+            autres.mots - exclus,
+            autres.identifiants | propres.identifiants,
+            autres.trigrammes - exclus,
+        )
     )
 
 
@@ -233,6 +277,11 @@ def _zones_donnees(bloc: object) -> Iterator[Zone]:
         else:
             for chemin, texte in _chaines(valeur, str(cle)):
                 yield Zone(f"{cle} ({chemin})", texte, code=False)
+
+
+def zones_bloc(bloc: object) -> Iterator[Zone]:
+    """Zones d'un bloc de données décodé, nommées comme dans `zones` (partie publique d'un bloc individuel)."""
+    return _zones_donnees(bloc)
 
 
 def politique_au_format(politique: str) -> bool:
@@ -314,14 +363,21 @@ def scanner_zones(
     table: Sequence[LigneFaits],
     exceptions: ListeExceptions,
     arreter: Callable[[str, str], NoReturn],
+    *,
+    motifs: Termes | None = None,
+    cumul: set[tuple[str, str]] | None = None,
 ) -> int:
-    """Scan de zones déjà découpées (page publique, présentation du mois : SRV-009, SRV-016).
+    """Scan de zones déjà découpées (page publique, présentation du mois, pages individuelles : SRV-009,
+    SRV-016, SRV-019).
 
-    Mêmes termes, même repli, même comparaison par mot entier et même liste d'exceptions quel que soit le
-    livrable ; `arreter(type de correspondance, zone)` lève l'erreur propre au livrable. Rend le nombre de
-    correspondances neutralisées, compté comme dans `scanner`.
+    Même repli, même comparaison par mot entier et même liste d'exceptions quel que soit le livrable ;
+    `arreter(type de correspondance, zone)` lève l'erreur propre au livrable. Termes : ceux de toute la table,
+    ou `motifs` s'ils sont donnés (page individuelle). Rend le nombre de correspondances neutralisées, compté
+    comme dans `scanner` ; les couples neutralisés sont aussi ajoutés à `cumul`, s'il est donné, pour un
+    compte sur plusieurs fichiers.
     """
-    motifs = termes(table)
+    if motifs is None:
+        motifs = termes(table)
     neutralises: set[tuple[str, str]] = set()
     for zone in a_examiner:
         texte = plier(zone.texte)
@@ -341,6 +397,8 @@ def scanner_zones(
                 neutralises.add((trouve.group(0), texte))
             else:
                 arreter(MOT_DE_NOM, zone.nom)
+    if cumul is not None:
+        cumul |= neutralises
     return len(neutralises)
 
 

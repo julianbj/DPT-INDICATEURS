@@ -107,23 +107,13 @@ def controler_absence(
     Les mois non publiés sont recalculés depuis la table nominative par la fonction du contrôle de la page
     publique (SRV-009), sans reprendre la liste ni le code de la composition publique (SRV-006).
     """
-    recalcul = absence.mois_sous_le_seuil(table)
-    ecarts = recalcul.symmetric_difference(publiee.mois_non_publies)
-    if ecarts:
-        raise ErreurBloquante(
-            "Contrôle d'absence des mois non publiés en échec : la liste des mois non publiés de la "
-            "composition publique ne correspond pas au recalcul "
-            f"(mois {', '.join(sorted(ecarts))}). Présentation non générée."
-        )
-    presents = sorted(
-        {lg.annee_mois for lg in publiee.composee.lignes if lg.annee_mois in recalcul}
+    absence.controler_absence_composition(
+        table,
+        publiee.mois_non_publies,
+        (lg.annee_mois for lg in publiee.composee.lignes),
+        destination="lignes publiques transmises à la présentation",
+        conclusion="Présentation non générée.",
     )
-    if presents:
-        raise ErreurBloquante(
-            "Contrôle d'absence des mois non publiés en échec : les lignes publiques transmises à la "
-            f"présentation contiennent le mois non publié {', '.join(presents)}. "
-            "Présentation non générée."
-        )
 
 
 def preparer(

@@ -34,34 +34,34 @@ def ecrire_tout_ou_rien(fichiers: Sequence[tuple[Path, bytes]], droits: int) -> 
     """Écrit chaque `(chemin, contenu)` par un temporaire de son dossier renommé ; droits POSIX `droits`.
 
     Lève `EchecEcriture` (phase `ecriture` si un temporaire n'a pu être écrit, `remplacement` si un
-    renommage a échoué, avec le nombre de fichiers déjà renommés) après avoir retiré les temporaires.
+    renommage a échoué, avec le nombre de fichiers déjà renommés) après avoir retiré les temporaires. Les
+    temporaires non renommés sont retirés quelle que soit l'exception, interruption comprise (`finally`,
+    SPEC-0012 section 8, M-42).
     """
-    temporaires: list[Path] = []
-
-    def nettoyer() -> None:
-        for temporaire in temporaires:
+    restants: list[Path] = []
+    try:
+        try:
+            for chemin, contenu in fichiers:
+                dossier = chemin.parent
+                dossier.mkdir(parents=True, exist_ok=True)
+                descripteur, nom = tempfile.mkstemp(
+                    dir=dossier, prefix=".ecriture_", suffix=".tmp"
+                )
+                restants.append(Path(nom))
+                with os.fdopen(descripteur, "wb") as flux:
+                    flux.write(contenu)
+                    if os.name == "posix":
+                        os.fchmod(flux.fileno(), droits)
+        except OSError as exc:
+            raise EchecEcriture("ecriture", exc, 0) from None
+        remplaces = 0
+        try:
+            for temporaire, (chemin, _) in zip(list(restants), fichiers, strict=True):
+                os.replace(temporaire, chemin)
+                restants.remove(temporaire)
+                remplaces += 1
+        except OSError as exc:
+            raise EchecEcriture("remplacement", exc, remplaces) from None
+    finally:
+        for temporaire in restants:
             temporaire.unlink(missing_ok=True)
-
-    try:
-        for chemin, contenu in fichiers:
-            dossier = chemin.parent
-            dossier.mkdir(parents=True, exist_ok=True)
-            descripteur, nom = tempfile.mkstemp(
-                dir=dossier, prefix=".ecriture_", suffix=".tmp"
-            )
-            temporaires.append(Path(nom))
-            with os.fdopen(descripteur, "wb") as flux:
-                flux.write(contenu)
-                if os.name == "posix":
-                    os.fchmod(flux.fileno(), droits)
-    except OSError as exc:
-        nettoyer()
-        raise EchecEcriture("ecriture", exc, 0) from None
-    remplaces = 0
-    try:
-        for temporaire, (chemin, _) in zip(temporaires, fichiers, strict=True):
-            os.replace(temporaire, chemin)
-            remplaces += 1
-    except OSError as exc:
-        nettoyer()
-        raise EchecEcriture("remplacement", exc, remplaces) from None

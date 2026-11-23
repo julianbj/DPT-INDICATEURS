@@ -10,6 +10,7 @@ Les constantes `DOSSIER_SITE` et `SEUIL_TAILLE_OCTETS` sont lues à l'appel (les
 
 import base64
 import hashlib
+import html
 import re
 import string
 import tomllib
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from indicateurs import antifuite, ecriture, embarque, publique
 from indicateurs.absence import controler_absence
-from indicateurs.embarque import Metadonnees, Version, json_neutralise
+from indicateurs.embarque import Metadonnees, Version, VersionPage, json_neutralise
 from indicateurs.modele import ErreurBloquante, Indicateurs, Resultat
 
 DOSSIER_SITE: Path = Path(__file__).resolve().parent / "site"
@@ -222,12 +223,22 @@ def politique_securite(site: Site) -> str:
     )
 
 
-def assembler(site: Site, version: Version, donnees: str) -> str:
-    """Texte HTML autonome d'une version ; `donnees` est le bloc JSON déjà neutralisé."""
+def titre_individuel(nom: str) -> str:
+    """Titre de la page individuelle (SPEC-0012 section 4), échappé pour le contexte HTML (M-35)."""
+    return html.escape(f"Indicateurs de {nom} (personnel)", quote=True)
+
+
+def assembler(
+    site: Site, version: VersionPage, donnees: str, *, titre: str | None = None
+) -> str:
+    """Texte HTML autonome d'une version ; `donnees` est le bloc JSON déjà neutralisé.
+
+    `titre` : titre déjà échappé (`titre_individuel`) ; par défaut, celui des pages du site.
+    """
     gabarit = string.Template(site.gabarit)
     return gabarit.substitute(
         csp=politique_securite(site),
-        titre=f"{TITRE} ({version})",
+        titre=titre if titre is not None else f"{TITRE} ({version})",
         style=site.style,
         bandeau=_BANDEAU if version == "nominatif" else "",
         version=version,
@@ -280,6 +291,26 @@ def composer_publique_controlee(resultat: Resultat, racine: Path) -> PubliqueCon
     )
 
 
+def metadonnees(
+    resultat: Resultat, bascules: Path, maintenant: datetime
+) -> Metadonnees:
+    """Traçabilité commune aux pages et aux exports individuels : date, bornes de la table, sources."""
+    rapport = resultat.rapport
+    return Metadonnees(
+        date_generation=maintenant,
+        premier_mois=rapport.premier_mois,
+        dernier_mois=rapport.dernier_mois,
+        empreintes={cle: s.sha256 for cle, s in rapport.sources.items()}
+        | {"bascules": rapport.sha256_bascules},
+        dates_modification={
+            cle: f"{s.date_modification:%Y-%m-%d}" for cle, s in rapport.sources.items()
+        }
+        | {"bascules": _date_locale(bascules)},
+        fichiers={cle: s.chemin.name for cle, s in rapport.sources.items()}
+        | {"bascules": bascules.name},
+    )
+
+
 def preparer(
     resultat: Resultat,
     racine: Path,
@@ -297,20 +328,8 @@ def preparer(
     mois_publies = publiee.mois_publies
 
     rapport = resultat.rapport
-    date_bascules = _date_locale(bascules)
-    meta = Metadonnees(
-        date_generation=maintenant,
-        premier_mois=rapport.premier_mois,
-        dernier_mois=rapport.dernier_mois,
-        empreintes={cle: s.sha256 for cle, s in rapport.sources.items()}
-        | {"bascules": rapport.sha256_bascules},
-        dates_modification={
-            cle: f"{s.date_modification:%Y-%m-%d}" for cle, s in rapport.sources.items()
-        }
-        | {"bascules": date_bascules},
-        fichiers={cle: s.chemin.name for cle, s in rapport.sources.items()}
-        | {"bascules": bascules.name},
-    )
+    meta = metadonnees(resultat, bascules, maintenant)
+    date_bascules = meta.dates_modification["bascules"]
     meta_publique = replace(
         meta,
         premier_mois=mois_publies[0] if mois_publies else "",

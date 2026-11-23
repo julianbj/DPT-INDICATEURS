@@ -157,6 +157,8 @@
   ];
   // `rang_categorie` et `est_prestataire` : colonnes Python dont dépendent les Vues Collaborateur et Prestataire.
   const COLONNES_NOMINATIVES = ['id_collaborateur', 'nom', 'est_prestataire', 'rang_categorie'];
+  // Troisième version du gabarit : la page individuelle (SPEC-0012, ECR-008).
+  const VERSION_INDIVIDUELLE = 'individuel';
 
   function illisible(raison) {
     return new Error(`bloc de données illisible : ${raison}`);
@@ -208,18 +210,52 @@
     return categories.map((c) => ({ rang: c.rang, libelle: c.libelle }));
   }
 
-  /** Bloc de données (texte JSON) → { version, meta, table, effectifs, indicateurs, budget_obc, postes_obc, categories }. */
+  function exigerColonnes(table, requises) {
+    for (const c of requises) {
+      if (!table.colonnes.includes(c)) throw illisible('colonne absente');
+    }
+  }
+
+  /**
+   * Bloc de la page individuelle (SPEC-0012 section 4, ECR-008) : lignes du titulaire (sans identifiant ni nom),
+   * table publique et effectifs tels que la page publique les embarque, titulaire, pôle et mois de la table.
+   */
+  function decoderIndividuel(brut) {
+    const meta = brut.meta;
+    if (typeof meta.titulaire !== 'string' || typeof meta.pole_titulaire !== 'string') throw illisible('titulaire');
+    if (!Array.isArray(meta.mois_table) || !meta.mois_table.every((m) => typeof m === 'string')) throw illisible('mois de la table');
+    if (!Array.isArray(meta.mois_non_publies)) throw illisible('mois non publiés');
+    const table = decoderTable(brut.table);
+    exigerColonnes(brut.table, [...COLONNES_REQUISES, 'rang_categorie']);
+    const tablePublique = decoderTable(brut.table_publique);
+    exigerColonnes(brut.table_publique, COLONNES_REQUISES);
+    if (!Array.isArray(brut.effectifs)) throw illisible('effectifs');
+    return {
+      version: VERSION_INDIVIDUELLE,
+      meta,
+      table,
+      table_publique: tablePublique,
+      effectifs: brut.effectifs,
+      indicateurs: {},
+      budget_obc: [],
+      postes_obc: [],
+      categories: decoderCategories(brut.categories),
+    };
+  }
+
+  /**
+   * Bloc de données (texte JSON) → { version, meta, table, effectifs, indicateurs, budget_obc, postes_obc, categories } ;
+   * version `individuel` : voir decoderIndividuel.
+   */
   function decoder(texte) {
     if (typeof texte !== 'string') throw illisible('absent');
     const brut = JSON.parse(texte);
     if (!estObjet(brut)) throw illisible('racine');
-    if (brut.version !== 'nominatif' && brut.version !== 'public') throw illisible('version');
+    if (brut.version !== 'nominatif' && brut.version !== 'public' && brut.version !== VERSION_INDIVIDUELLE) throw illisible('version');
     if (!estObjet(brut.meta)) throw illisible('métadonnées');
+    if (brut.version === VERSION_INDIVIDUELLE) return decoderIndividuel(brut);
     const table = decoderTable(brut.table);
-    const requises = brut.version === 'nominatif' ? [...COLONNES_REQUISES, ...COLONNES_NOMINATIVES] : COLONNES_REQUISES;
-    for (const c of requises) {
-      if (!brut.table.colonnes.includes(c)) throw illisible('colonne absente');
-    }
+    exigerColonnes(brut.table, brut.version === 'nominatif' ? [...COLONNES_REQUISES, ...COLONNES_NOMINATIVES] : COLONNES_REQUISES);
     let effectifs;
     if (brut.version === 'public') {
       if (!Array.isArray(brut.effectifs)) throw illisible('effectifs');
@@ -333,12 +369,14 @@
    * Filtres Période et Pôle OGUR, communs aux vues (SPEC-0004 section 1, SPEC-0005 section 1) : mois de la
    * table, options des deux listes, filtres de base de la sélection et mention de cumul partiel (version
    * publique, pôle choisi en cumul). `garderMois` restreint les mois proposés (Vue OBC : année de référence).
+   * `moisImposes` remplace les mois de la table (page individuelle : tous les mois de la table de faits, SPEC-0012).
    */
-  function filtresCommuns(agreger, publique, etat, garderMois) {
+  function filtresCommuns(agreger, publique, etat, garderMois, moisImposes) {
     const periode = etat.periode === undefined ? null : etat.periode;
     const pole = etat.pole === undefined ? null : etat.pole;
     const retenu = typeof garderMois === 'function' ? garderMois : () => true;
-    const mois = distinctsNonVides(agreger({ regrouper: ['annee_mois'] }).groupes).filter(retenu).sort();
+    const moisTable = Array.isArray(moisImposes) ? moisImposes.map(String) : distinctsNonVides(agreger({ regrouper: ['annee_mois'] }).groupes);
+    const mois = [...new Set(moisTable)].filter(retenu).sort();
     const polesPresents = distinctsNonVides(agreger({ regrouper: ['pole'] }).groupes);
     const poles = polesPresents.filter((p) => !publique || p !== AUTRES_POLES).sort(comparerPoles);
     if (publique && polesPresents.includes(AUTRES_POLES)) poles.push(AUTRES_POLES);
@@ -348,9 +386,11 @@
     if (periode !== null) base.annee_mois = periode;
     if (pole !== null) base.pole = pole;
 
+    // Mois où le pôle choisi a des lignes (version publique : mois où il est publié) ; null sans pôle.
+    const moisPublies = pole === null ? null : distinctsNonVides(agreger({ filtres: { pole }, regrouper: ['annee_mois'] }).groupes).filter(retenu).sort();
     let mention = null;
     if (publique && periode === null && pole !== null) {
-      const publies = distinctsNonVides(agreger({ filtres: { pole }, regrouper: ['annee_mois'] }).groupes).filter(retenu).sort();
+      const publies = moisPublies;
       if (publies.length < mois.length) {
         const rangs = publies.map((m) => mois.indexOf(m));
         const suivis = rangs.length > 0 && rangs[rangs.length - 1] - rangs[0] + 1 === rangs.length;
@@ -368,6 +408,7 @@
       valeursCdv,
       base,
       mention,
+      moisPublies,
       options: {
         periode: [{ valeur: null, libelle: 'Tous les mois (cumulé)' }, ...mois.map((m) => ({ valeur: m, libelle: libelleMois(m) }))],
         pole: [{ valeur: null, libelle: 'Tous les pôles OGUR' }, ...poles.map((p) => ({ valeur: p, libelle: p }))],
@@ -403,12 +444,23 @@
     return { parts, total: totalGroupes };
   }
 
-  function modeleDepartement(donnees, etat, moteur) {
+  /**
+   * `contexte.poleFixe` (page individuelle, « Mon équipe », SPEC-0012 section 5) : le pôle remplace celui de
+   * l'état, et la liste Période ne propose que les mois où ce pôle est publié (lignes de son libellé public).
+   */
+  function modeleDepartement(donnees, etat, moteur, contexte) {
     const table = donnees.table;
     const publique = donnees.version === 'public';
     const agreger = (requete) => moteur.agreger(table, requete);
+    const poleFixe = contexte && typeof contexte.poleFixe === 'string' ? contexte.poleFixe : null;
     const { regroupements, parents, noms } = reperes(table);
-    const { periode, pole, mois, valeursCdv, base, mention, options } = filtresCommuns(agreger, publique, etat);
+    const communs = filtresCommuns(agreger, publique, poleFixe === null ? etat : { ...etat, pole: poleFixe });
+    const { periode, pole, mois, valeursCdv, base, mention } = communs;
+    let options = communs.options;
+    if (poleFixe !== null) {
+      const publies = new Set(communs.moisPublies);
+      options = { ...options, periode: options.periode.filter((o) => o.valeur === null || publies.has(o.valeur)) };
+    }
     const perimetre = etat.perimetre === 'cdv' ? { cdv: valeursCdv } : etat.perimetre === 'hors_cdv' ? { cdv: [null] } : {};
     const filtresTableau = { ...base, ...perimetre };
 
@@ -1826,7 +1878,7 @@
     const table = donnees.table;
     const agreger = (requete) => moteur.agreger(table, requete);
     const { parents, noms } = reperes(table);
-    const { periode, mois, options } = filtresCommuns(agreger, donnees.version === 'public', { periode: etat.periode });
+    const { periode, mois, options } = filtresCommuns(agreger, donnees.version === 'public', { periode: etat.periode }, undefined, donnees.mois_table);
     const choisi = etat.collaborateur !== null && etat.collaborateur !== undefined && noms.has(etat.collaborateur) ? etat.collaborateur : null;
     const modele = {
       version: donnees.version,
@@ -2562,11 +2614,26 @@
       sousTitre.textContent = `${texte} · Générée le ${donnees.meta.date_generation || ''}`;
     }
     afficherMoisNonPublies(document, donnees, sousTitre);
+    afficherTitulaire(document, donnees);
   }
 
-  /** Version publique : « Mois non publiés : … » dans l'en-tête, si la liste n'est pas vide (ECR-001, ADR-0006). */
+  /**
+   * Page individuelle : bandeau « PERSONNEL — destiné à <nom> » dans l'en-tête, visible sur les trois vues
+   * (ECR-008, M-35). Le nom est posé comme texte (nœud texte), jamais dans un attribut ni comme balisage.
+   */
+  function afficherTitulaire(document, donnees) {
+    const entete = document.querySelector('header');
+    if (donnees.version !== VERSION_INDIVIDUELLE || !entete) return;
+    entete.appendChild(creer(document, 'p', { class: 'bandeau-version bandeau-personnel', role: 'note', 'data-bandeau-titulaire': true }, `PERSONNEL — destiné à ${donnees.meta.titulaire}`));
+  }
+
+  /**
+   * Versions publique et individuelle : « Mois non publiés : … » dans l'en-tête, si la liste n'est pas vide
+   * (ECR-001, ECR-008, ADR-0006).
+   */
   function afficherMoisNonPublies(document, donnees, sousTitre) {
-    const mois = donnees.version === 'public' && Array.isArray(donnees.meta.mois_non_publies) ? donnees.meta.mois_non_publies : [];
+    const avecMention = donnees.version === 'public' || donnees.version === VERSION_INDIVIDUELLE;
+    const mois = avecMention && Array.isArray(donnees.meta.mois_non_publies) ? donnees.meta.mois_non_publies : [];
     const entete = document.querySelector('header');
     if (!mois.length || !entete) return;
     const libelles = [...mois].map(String).sort().map(libelleMois);
@@ -3132,29 +3199,50 @@
     return `${contexte.dataset.label || contexte.label} : ${formaterJH(contexte.parsed.x !== undefined && contexte.chart.options.indexAxis === 'y' ? contexte.parsed.x : contexte.parsed.y)} JH`;
   }
 
-  /** Vue Département : construit ses nœuds une fois, puis les met à jour à chaque changement d'état. */
-  function creerVueDepartement(document, donnees, dependances) {
+  /**
+   * Remplaçant de l'exporteur pour une vue sans bouton d'export (page individuelle, SPEC-0012 section 4) : mêmes
+   * en-têtes de carte et de tableau, sans bouton ni zone de message.
+   */
+  function sansExport(document) {
+    return {
+      graphique: () => null,
+      tableau: (titre) => ({ tete: creer(document, 'div', { class: 'entete-export', 'data-entete-export': true }, titre), message: null }),
+    };
+  }
+
+  /**
+   * Vue Département : construit ses nœuds une fois, puis les met à jour à chaque changement d'état.
+   * `reglages` (page individuelle, ECR-008) : `nom` de la vue (data-vue-contenu, préfixe des identifiants), `titre`,
+   * `poleFixe` (« Mon équipe »), `sansPole` (pas de filtre Pôle), `sansExport` (aucun bouton d'export).
+   */
+  function creerVueDepartement(document, donnees, dependances, reglages) {
     const { moteur, Chart, horloge } = dependances;
+    const params = reglages || {};
+    const nomVue = params.nom || 'departement';
+    const prefixe = params.nom ? `${params.nom}-` : '';
+    const contexte = { poleFixe: params.poleFixe };
     const publique = donnees.version === 'public';
     let etat = etatInitialDepartement();
-    let modele = modeleDepartement(donnees, etat, moteur);
-    const exporteur = creerExporteur(document, donnees, dependances, () =>
-      filtresActifs(etat, etatInitialDepartement(), [
-        ['periode', 'Période', modele.filtres.periode],
-        ['pole', 'Pôle OGUR', modele.filtres.pole],
-        ['perimetre', 'Regroupements', optionsDeChoix(CHOIX_REGROUPEMENTS)],
-      ]),
-    );
+    let modele = modeleDepartement(donnees, etat, moteur, contexte);
+    const exporteur = params.sansExport
+      ? sansExport(document)
+      : creerExporteur(document, donnees, dependances, () =>
+          filtresActifs(etat, etatInitialDepartement(), [
+            ['periode', 'Période', modele.filtres.periode],
+            ['pole', 'Pôle OGUR', modele.filtres.pole],
+            ['perimetre', 'Regroupements', optionsDeChoix(CHOIX_REGROUPEMENTS)],
+          ]),
+        );
     const outils = outilsTableau(document);
     const { cellule, ligneMessage, chevron } = outils;
     const enteteTriable = (niveau, colonne, libelle) => outils.enteteTriable(etat, niveau, colonne, libelle);
 
-    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'departement', 'aria-labelledby': 'titre-vue-departement' });
-    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-departement', class: 'titre-vue' }, 'Vue Département'));
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': nomVue, 'aria-labelledby': `titre-vue-${nomVue}` });
+    racineVue.appendChild(creer(document, 'h2', { id: `titre-vue-${nomVue}`, class: 'titre-vue' }, params.titre || 'Vue Département'));
 
     // Filtres
-    const listePeriode = creerListe(document, 'filtre-periode', 'periode', modele.filtres.periode);
-    const listePole = creerListe(document, 'filtre-pole', 'pole', modele.filtres.pole);
+    const listePeriode = creerListe(document, `${prefixe}filtre-periode`, 'periode', modele.filtres.periode);
+    const listePole = params.sansPole ? null : creerListe(document, 'filtre-pole', 'pole', modele.filtres.pole);
     const boutons = creerBoutons(document, 'perimetre', CHOIX_REGROUPEMENTS, etat.perimetre);
     const indication = creer(document, 'p', { class: 'indication', 'data-indication': true });
     const mention = creer(document, 'p', { class: 'indication mention', 'data-mention-cumul': true, hidden: true });
@@ -3164,7 +3252,7 @@
         'div',
         { class: 'filtres' },
         filtreListe(document, listePeriode, 'Période'),
-        filtreListe(document, listePole, 'Pôle OGUR'),
+        listePole ? filtreListe(document, listePole, 'Pôle OGUR') : null,
         filtreBoutons(document, 'Regroupements', boutons),
       ),
     );
@@ -3337,7 +3425,7 @@
     // --- Rendu ---
     function rendreFiltres() {
       listePeriode.value = etat.periode === null ? '' : etat.periode;
-      listePole.value = etat.pole === null ? '' : etat.pole;
+      if (listePole) listePole.value = etat.pole === null ? '' : etat.pole;
       marquerBoutons(boutons, 'perimetre', etat.perimetre);
       indication.textContent = modele.indication;
       mention.textContent = modele.mention_cumul_partiel || '';
@@ -3509,7 +3597,7 @@
     }
 
     function recalculer() {
-      modele = modeleDepartement(donnees, etat, moteur);
+      modele = modeleDepartement(donnees, etat, moteur, contexte);
       elaguerDeplies();
     }
 
@@ -3581,10 +3669,12 @@
       etat = { ...etat, periode: valeurListe(listePeriode) };
       rendre(TOUT);
     });
-    listePole.addEventListener('change', () => {
-      etat = { ...etat, pole: valeurListe(listePole) };
-      rendre(TOUT);
-    });
+    if (listePole) {
+      listePole.addEventListener('change', () => {
+        etat = { ...etat, pole: valeurListe(listePole) };
+        rendre(TOUT);
+      });
+    }
     for (const bouton of boutons) {
       bouton.addEventListener('click', () => {
         const perimetre = bouton.getAttribute('data-perimetre');
@@ -5012,37 +5102,49 @@
     return `${Math.max(260, 60 + 28 * nombre)}px`;
   }
 
-  /** Vue Collaborateur (ECR-006) : fiche d'un collaborateur, version nominative seulement. */
-  function creerVueCollaborateur(document, donnees, dependances) {
+  /**
+   * Vue Collaborateur (ECR-006). `reglages` (page individuelle, « Mes indicateurs », ECR-008) : `nom` de la vue
+   * (data-vue-contenu), `titre`, `titulaire` (identifiant fixé : ni liste Collaborateur, ni invitation, ni bouton
+   * de retour) et `sansExport` (aucun bouton d'export).
+   */
+  function creerVueCollaborateur(document, donnees, dependances, reglages) {
     const { moteur, Chart } = dependances;
+    const params = reglages || {};
+    const nomVue = params.nom || 'collaborateur';
+    const fixe = typeof params.titulaire === 'string';
     const ouvrirVue = typeof dependances.ouvrirVue === 'function' ? dependances.ouvrirVue : () => {};
-    let etat = etatInitialCollaborateur();
+    const etatInitial = () => (fixe ? { ...etatInitialCollaborateur(), collaborateur: params.titulaire } : etatInitialCollaborateur());
+    let etat = etatInitial();
     let modele = modeleCollaborateur(donnees, etat, moteur);
     // Le collaborateur choisi est un filtre actif : son nom entre dans le nom des fichiers (M-30 (b)).
-    const exporteur = creerExporteur(document, donnees, dependances, () =>
-      filtresActifs(etat, etatInitialCollaborateur(), [
-        ['collaborateur', 'Collaborateur', modele.filtres.collaborateur],
-        ['periode', 'Période', modele.filtres.periode],
-      ]),
-    );
+    const exporteur = params.sansExport
+      ? sansExport(document)
+      : creerExporteur(document, donnees, dependances, () =>
+          filtresActifs(etat, etatInitialCollaborateur(), [
+            ['collaborateur', 'Collaborateur', modele.filtres.collaborateur],
+            ['periode', 'Période', modele.filtres.periode],
+          ]),
+        );
     const categories = categoriesCollaborateur(donnees, (requete) => moteur.agreger(donnees.table, requete));
     const { cellule, ligneMessage, chevron } = outilsTableau(document);
     const texte = (classe, attributs, contenu) => creer(document, 'p', { class: classe, ...(attributs || {}) }, contenu);
 
-    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': 'collaborateur', 'aria-labelledby': 'titre-vue-collaborateur' });
-    racineVue.appendChild(creer(document, 'h2', { id: 'titre-vue-collaborateur', class: 'titre-vue' }, 'Vue Collaborateur'));
+    const racineVue = creer(document, 'section', { class: 'vue', 'data-vue-contenu': nomVue, 'aria-labelledby': `titre-vue-${nomVue}` });
+    racineVue.appendChild(creer(document, 'h2', { id: `titre-vue-${nomVue}`, class: 'titre-vue' }, params.titre || 'Vue Collaborateur'));
 
-    // Bouton de retour (SPEC-0009 section 8), filtres, indication, invitation.
-    const boutonRetour = creer(document, 'button', { type: 'button', class: 'bouton-retour', 'data-action': 'retour-prestataire', hidden: true }, '← Retour à la vue Prestataire');
-    const listeCollaborateur = creerListe(document, 'collaborateur-filtre-collaborateur', 'collaborateur', modele.filtres.collaborateur);
-    const listePeriode = creerListe(document, 'collaborateur-filtre-periode', 'periode', modele.filtres.periode);
+    // Bouton de retour (SPEC-0009 section 8), filtres, indication, invitation ; titulaire fixé : Période seule.
+    const boutonRetour = fixe ? null : creer(document, 'button', { type: 'button', class: 'bouton-retour', 'data-action': 'retour-prestataire', hidden: true }, '← Retour à la vue Prestataire');
+    const listeCollaborateur = fixe ? null : creerListe(document, 'collaborateur-filtre-collaborateur', 'collaborateur', modele.filtres.collaborateur);
+    const listePeriode = creerListe(document, `${nomVue}-filtre-periode`, 'periode', modele.filtres.periode);
     const indication = texte('indication', { 'data-indication': true });
     const invitation = texte('message-etat', { 'data-invitation': true }, MESSAGE_CHOISIR_COLLABORATEUR);
     racineVue.append(
-      boutonRetour,
-      creer(document, 'div', { class: 'filtres' }, filtreListe(document, listeCollaborateur, 'Collaborateur'), filtreListe(document, listePeriode, 'Période')),
-      indication,
-      invitation,
+      ...[
+        boutonRetour,
+        creer(document, 'div', { class: 'filtres' }, listeCollaborateur ? filtreListe(document, listeCollaborateur, 'Collaborateur') : null, filtreListe(document, listePeriode, 'Période')),
+        indication,
+        fixe ? null : invitation,
+      ].filter((e) => e !== null),
     );
 
     // Fiche : masquée tant qu'aucun collaborateur n'est choisi.
@@ -5227,10 +5329,10 @@
     function rendre() {
       modele = modeleCollaborateur(donnees, etat, moteur);
       elaguer();
-      listeCollaborateur.value = etat.collaborateur === null ? '' : etat.collaborateur;
+      if (listeCollaborateur) listeCollaborateur.value = etat.collaborateur === null ? '' : etat.collaborateur;
       listePeriode.value = etat.periode === null ? '' : etat.periode;
       indication.textContent = modele.indication;
-      boutonRetour.hidden = !modele.retour_prestataire;
+      if (boutonRetour) boutonRetour.hidden = !modele.retour_prestataire;
       // L'invitation est retirée du document, et non masquée : son texte ne doit rester dans aucun élément affiché.
       if (modele.message && !invitation.parentNode) indication.after(invitation);
       if (!modele.message) invitation.remove();
@@ -5246,10 +5348,12 @@
     }
 
     // --- Interactions ---
-    listeCollaborateur.addEventListener('change', () => {
-      etat = { ...etat, collaborateur: valeurListe(listeCollaborateur), provenance: null };
-      rendre();
-    });
+    if (listeCollaborateur) {
+      listeCollaborateur.addEventListener('change', () => {
+        etat = { ...etat, collaborateur: valeurListe(listeCollaborateur), provenance: null };
+        rendre();
+      });
+    }
     listePeriode.addEventListener('change', () => {
       etat = { ...etat, periode: valeurListe(listePeriode) };
       rendre();
@@ -5267,7 +5371,7 @@
       etat = { ...etat, deplies: etat.deplies.includes(parent) ? etat.deplies.filter((p) => p !== parent) : [...etat.deplies, parent] };
       rendre();
     });
-    boutonRetour.addEventListener('click', () => ouvrirVue('prestataire'));
+    if (boutonRetour) boutonRetour.addEventListener('click', () => ouvrirVue('prestataire'));
 
     /** Arrivée depuis une autre vue (ECR-006 RN-6) : collaborateur, période et provenance transmis ; le reste est gardé. */
     function recevoir(transmis) {
@@ -5514,16 +5618,71 @@
     { nom: 'prestataire', libelle: 'Vue Prestataire', creer: creerVuePrestataire, nominative: true },
   ];
 
+  // Page individuelle (SPEC-0012 section 4, ECR-008) : identifiant fixe posé sur les lignes du titulaire pour la
+  // Vue Collaborateur réutilisée ; le bloc n'en contient aucun.
+  const ID_TITULAIRE = 'titulaire';
+  const MESSAGE_EQUIPE_NON_DIFFUSEE = 'Les indicateurs de l’équipe ne sont pas diffusés : elle compte moins de 3 collaborateurs.';
+
   /**
-   * Navigation entre les vues (ECR-001 RN-1 et RN-2) : la Vue Département à l'ouverture ; une vue est
-   * construite à sa première visite, puis seulement masquée quand on en sort, pour retrouver ses filtres,
-   * dépliages et tris quand on y revient.
+   * « Mon équipe » (SPEC-0012 section 5) : la Vue Département publique, pôle fixé à celui du titulaire, sans filtre
+   * Pôle ; si ce pôle n'a aucune ligne sous son code dans la table publique (jamais publié), le seul message.
+   */
+  function creerVueEquipe(document, donnees, dependances, pole) {
+    const diffusee = pole !== '' && pole !== AUTRES_POLES && dependances.moteur.agreger(donnees.table, { filtres: { pole }, regrouper: ['annee_mois'] }).groupes.length > 0;
+    if (diffusee) return creerVueDepartement(document, donnees, dependances, { nom: 'mon_equipe', titre: 'Mon équipe', poleFixe: pole, sansPole: true, sansExport: true });
+    const element = creer(
+      document,
+      'section',
+      { class: 'vue', 'data-vue-contenu': 'mon_equipe', 'aria-labelledby': 'titre-vue-mon_equipe' },
+      creer(document, 'h2', { id: 'titre-vue-mon_equipe', class: 'titre-vue' }, 'Mon équipe'),
+      creer(document, 'p', { class: 'message-etat', 'data-equipe-non-diffusee': true }, MESSAGE_EQUIPE_NON_DIFFUSEE),
+    );
+    return { element, monter() {}, redessinerGraphiques() {} };
+  }
+
+  /**
+   * Vues de la page individuelle, dans l'ordre (ECR-008, donnée `vues`) : « Mes indicateurs » sur les lignes du
+   * titulaire et tous les mois de la table de faits ; « Mon équipe » et « Notre département » sur la composition
+   * publique, comme la Vue Département de la page publique. Aucune n'a de bouton d'export.
+   */
+  function vuesIndividuelles(donnees) {
+    const meta = donnees.meta;
+    const titulaire = {
+      ...donnees,
+      table: donnees.table.map((l) => ({ ...l, id_collaborateur: ID_TITULAIRE, nom: meta.titulaire })),
+      mois_table: meta.mois_table,
+    };
+    const publiques = { version: 'public', meta, table: donnees.table_publique, effectifs: donnees.effectifs, indicateurs: {}, budget_obc: [], postes_obc: [], categories: [] };
+    return [
+      {
+        nom: 'mes_indicateurs',
+        libelle: 'Mes indicateurs',
+        creer: (document, _, dependances) => creerVueCollaborateur(document, titulaire, dependances, { nom: 'mes_indicateurs', titre: 'Mes indicateurs', titulaire: ID_TITULAIRE, sansExport: true }),
+      },
+      {
+        nom: 'mon_equipe',
+        libelle: 'Mon équipe',
+        creer: (document, _, dependances) => creerVueEquipe(document, publiques, dependances, meta.pole_titulaire),
+      },
+      {
+        nom: 'notre_departement',
+        libelle: 'Notre département',
+        creer: (document, _, dependances) => creerVueDepartement(document, publiques, dependances, { nom: 'notre_departement', titre: 'Notre département', sansPole: true, sansExport: true }),
+      },
+    ];
+  }
+
+  /**
+   * Navigation entre les vues (ECR-001 RN-1 et RN-2, ECR-008 RN-1 et RN-2) : la première vue à l'ouverture ;
+   * une vue est construite à sa première visite, puis seulement masquée quand on en sort, pour retrouver ses
+   * filtres, dépliages et tris quand on y revient.
    */
   function monterNavigation(document, application, donnees, dependances) {
     const vues = {};
     let active = null;
     // Page publique : les vues nominatives n'ont ni entrée ni élément, et ne sont jamais construites.
-    const disponibles = VUES.filter((v) => !v.nominative || donnees.version === 'nominatif');
+    const disponibles =
+      donnees.version === VERSION_INDIVIDUELLE ? vuesIndividuelles(donnees) : VUES.filter((v) => !v.nominative || donnees.version === 'nominatif');
     const constructeurs = dependances.constructeursVues || {};
     const entrees = disponibles.map(({ nom, libelle }) => creer(document, 'button', { type: 'button', class: 'entree-navigation', 'data-vue': nom }, libelle));
     const navigation = creer(document, 'nav', { class: 'navigation', 'aria-label': 'Vues' }, ...entrees);

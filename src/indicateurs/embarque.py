@@ -32,6 +32,11 @@ Le bloc nominatif porte aussi la clé `categories` : les trois catégories exclu
 
 Le référentiel des postes de la Vue OBC (SPEC-0007 section 8), `postes_obc` : objets du budget (ordre du
 fichier), autres `poste_obc` de la table hors `Hors Socle` (alphabétique, vide en dernier), puis `Hors Socle`.
+
+Troisième version, `individuel` (SPEC-0012 section 4, SRV-018) : `bloc_individuel`, clés fermées `version`,
+`meta`, `categories`, `table` (lignes du seul titulaire, sans `id_collaborateur`, `nom` ni `est_prestataire`,
+colonnes d'affichage nominatives calculées sur ces lignes), `table_publique` et `effectifs` (`partie_publique`,
+identiques à la table et aux effectifs du bloc public).
 """
 
 import json
@@ -73,6 +78,8 @@ RANGS_CATEGORIE = {
 }
 
 type Version = Literal["nominatif", "public"]
+type VersionPage = Literal["nominatif", "public", "individuel"]
+"""Versions du gabarit : les deux pages du site et la page individuelle (SPEC-0012)."""
 type Valeur = str | int | float | bool | None
 # Valeur JSON : le bloc mélange des objets de formes différentes (métadonnées, table, indicateurs).
 type Json = str | int | float | bool | None | list["Json"] | dict[str, "Json"]
@@ -274,6 +281,11 @@ def _table_avec_affichage(
 
 COLONNES_NOMINATIVES = tuple(f.name for f in fields(LigneFaits))
 COLONNES_PUBLIQUES = tuple(f.name for f in fields(LignePublique))
+# Table du titulaire d'une page individuelle (SPEC-0012 section 4) : ni identifiant, ni nom, ni nature.
+COLONNES_RETIREES_INDIVIDUEL = ("id_collaborateur", "nom", "est_prestataire")
+COLONNES_INDIVIDUELLES = tuple(
+    c for c in COLONNES_NOMINATIVES if c not in COLONNES_RETIREES_INDIVIDUEL
+)
 
 
 # --- Référentiel des postes OBC (SPEC-0007 section 8) -----------------------------------------------
@@ -327,7 +339,7 @@ def _poste_sans_budget(poste: str, libelle: str, hors_socle: bool) -> dict[str, 
 # --- Bloc de données --------------------------------------------------------------------------------
 
 
-def _meta(meta: Metadonnees, version: Version) -> dict[str, Json]:
+def _meta(meta: Metadonnees, version: VersionPage) -> dict[str, Json]:
     sources: dict[str, Json] = {}
     for cle, empreinte in meta.empreintes.items():
         source: dict[str, Json] = {
@@ -342,7 +354,7 @@ def _meta(meta: Metadonnees, version: Version) -> dict[str, Json]:
         "date_generation": f"{instant:%d/%m/%Y} à {instant:%H:%M}",
         "periode": {"premier": meta.premier_mois, "dernier": meta.dernier_mois},
     }
-    if version == "public":
+    if version != "nominatif":
         contenu["mois_non_publies"] = list(meta.mois_non_publies)
     contenu["sources"] = sources
     return contenu
@@ -397,23 +409,77 @@ def bloc_donnees(
             table, COLONNES_NOMINATIVES, nominative=True
         )
         # Liste ordonnée des catégories (SPEC-0008 section 4) : bloc nominatif seulement, le public reste inchangé.
-        contenu["categories"] = [
-            {"rang": rang, "libelle": categorie}
-            for categorie, rang in RANGS_CATEGORIE.items()
-        ]
+        contenu["categories"] = _categories()
     else:
         if publique is None:
             raise ValueError("version publique sans table publique")
         lignes = publique.lignes
-        contenu["table"] = _table_avec_affichage(publique.lignes, COLONNES_PUBLIQUES)
-        contenu["effectifs"] = [
-            {"annee_mois": mois, "pole": pole, "effectif": n}
-            for (mois, pole), n in publique.effectifs.items()
-        ]
+        partie = partie_publique(publique)
+        contenu["table"] = partie["table_publique"]
+        contenu["effectifs"] = partie["effectifs"]
     contenu["indicateurs"] = _indicateurs(indicateurs, version)
     contenu["budget_obc"] = [asdict(b) for b in budget]
     contenu["postes_obc"] = postes_obc(lignes, budget)
     return contenu
+
+
+def _categories() -> list[Json]:
+    """Les trois catégories exclusives dans l'ordre de leur rang (SPEC-0008 section 4)."""
+    return [
+        {"rang": rang, "libelle": categorie}
+        for categorie, rang in RANGS_CATEGORIE.items()
+    ]
+
+
+def partie_publique(publique: TablePublique) -> dict[str, Json]:
+    """Table publique encodée et effectifs, tels que les embarque la page publique.
+
+    `table_publique` est la clé `table` du bloc public ; la page individuelle (SPEC-0012 section 4) les
+    embarque à l'identique, sous les clés `table_publique` et `effectifs`.
+    """
+    return {
+        "table_publique": _table_avec_affichage(publique.lignes, COLONNES_PUBLIQUES),
+        "effectifs": [
+            {"annee_mois": mois, "pole": pole, "effectif": n}
+            for (mois, pole), n in publique.effectifs.items()
+        ],
+    }
+
+
+@dataclass(frozen=True)
+class Titulaire:
+    """Titulaire d'une page individuelle : nom affiché et pôle de sa saisie la plus récente (SRV-018)."""
+
+    nom: str
+    pole: str
+
+
+def bloc_individuel(
+    meta: Metadonnees,
+    lignes: Sequence[LigneFaits],
+    titulaire: Titulaire,
+    mois_table: Sequence[str],
+    partie: dict[str, Json],
+) -> dict[str, Json]:
+    """Bloc de la version `individuel` (SRV-018, SPEC-0012 section 4) ; liste de clés fermée (CA-42).
+
+    `lignes` : les seules lignes du titulaire ; leurs colonnes d'affichage et leurs dictionnaires sont
+    calculés sur elles seules (décision n° 22). `partie` : partie publique commune (`partie_publique`).
+    `meta.mois_non_publies` : ceux de la composition publique ; `meta.premier_mois` et `meta.dernier_mois` :
+    bornes de la table de faits complète.
+    """
+    contenu_meta = _meta(meta, "individuel")
+    contenu_meta["mois_table"] = list(mois_table)
+    contenu_meta["titulaire"] = titulaire.nom
+    contenu_meta["pole_titulaire"] = titulaire.pole
+    return {
+        "version": "individuel",
+        "meta": contenu_meta,
+        "categories": _categories(),
+        "table": _table_avec_affichage(lignes, COLONNES_INDIVIDUELLES, nominative=True),
+        "table_publique": partie["table_publique"],
+        "effectifs": partie["effectifs"],
+    }
 
 
 def json_neutralise(contenu: Json) -> str:

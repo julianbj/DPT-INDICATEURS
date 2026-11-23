@@ -15,7 +15,7 @@ Un message d'échec donne la zone et le mois : un nom de mois n'est pas une donn
 """
 
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 from indicateurs.embarque import Json
 from indicateurs.modele import ErreurBloquante, LigneFaits
@@ -105,6 +105,57 @@ def _mois_examines(bloc: Mapping[str, Json]) -> Iterator[tuple[str, Json]]:
     for rang, brut in enumerate(_liste(bloc.get("effectifs"), "effectifs"), 1):
         yield f"effectifs, entrée {rang}", _objet(brut, "effectifs").get("annee_mois")
     yield from _mois_des_indicateurs(_objet(bloc.get("indicateurs"), "indicateurs"))
+
+
+def controler_absence_composition(
+    table: Sequence[LigneFaits],
+    mois_non_publies: Iterable[str],
+    mois_transmis: Iterable[str],
+    *,
+    destination: str,
+    conclusion: str,
+) -> None:
+    """Contrôle d'absence d'un livrable tiré de la composition publique (SRV-017, SRV-020 ; M-15, décision n° 17).
+
+    Les mois non publiés sont recalculés depuis la table nominative (`mois_sous_le_seuil`), sans reprendre la
+    liste ni le code de SRV-006. Lève ErreurBloquante si ce recalcul diffère de `mois_non_publies` (liste de la
+    composition), ou si l'un de ces mois figure dans `mois_transmis` (mois des données publiques transmises au
+    livrable, désignées par `destination`). Le message cite le mois et se termine par `conclusion`.
+    """
+    recalcul = mois_sous_le_seuil(table)
+    ecarts = recalcul.symmetric_difference(mois_non_publies)
+    if ecarts:
+        raise ErreurBloquante(
+            "Contrôle d'absence des mois non publiés en échec : la liste des mois non publiés de la "
+            "composition publique ne correspond pas au recalcul "
+            f"(mois {', '.join(sorted(ecarts))}). {conclusion}"
+        )
+    presents = sorted({m for m in mois_transmis if m in recalcul})
+    if presents:
+        raise ErreurBloquante(
+            f"Contrôle d'absence des mois non publiés en échec : les {destination} contiennent le mois "
+            f"non publié {', '.join(presents)}. {conclusion}"
+        )
+
+
+def mois_de_la_partie_publique(partie: Mapping[str, Json]) -> list[str]:
+    """Mois de la partie publique d'un bloc individuel (SPEC-0012 section 7) : table publique et effectifs.
+
+    La partie est examinée telle qu'elle sera embarquée (encodée par SRV-007), et non la composition dont elle
+    est tirée.
+    """
+    mois = [
+        valeur
+        for _, valeur in _mois_de_la_table(
+            _objet(partie.get("table_publique"), "table publique")
+        )
+        if isinstance(valeur, str)
+    ]
+    for brut in _liste(partie.get("effectifs"), "effectifs"):
+        valeur = _objet(brut, "effectifs").get("annee_mois")
+        if isinstance(valeur, str):
+            mois.append(valeur)
+    return mois
 
 
 def controler_absence(table: Sequence[LigneFaits], bloc: Mapping[str, Json]) -> None:

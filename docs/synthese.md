@@ -8,12 +8,12 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Domaine | Specs | Écrans | Services | Testés |
 |---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 9 | 7 | 12 | 469/469 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 10 | 8 | 15 | 524/524 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 86/86 |
 
 ## Spécifications
 
-11 validée.
+12 validée.
 
 | Capacité | Spec | Titre | Statut | ADR | Critères | Écrans | Testés |
 |---|---|---|---|---|---|---|---|
@@ -26,6 +26,7 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0009](specs/0009-vue-prestataire.md) | Vue Prestataire | validée | — | 32 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 32/32 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0010](specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Exports image et Excel dans le navigateur | validée | — | 46 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-003](ecrans/ECR-003-vue-cdv.md), [ECR-004](ecrans/ECR-004-vue-projet.md), [ECR-005](ecrans/ECR-005-vue-obc.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 46/46 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 47 | — | 47/47 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0012](specs/0012-export-individuel-par-collaborateur.md) | Export individuel par collaborateur | validée | — | 51 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md), [ECR-008](ecrans/ECR-008-page-individuelle.md) | 51/51 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 61 | — | 61/61 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0002](specs/0002-indicateurs-independants-des-filtres.md) | Indicateurs indépendants des filtres | validée | — | 25 | — | 25/25 |
 
@@ -33,13 +34,14 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Écran | Titre | Statut | Contrôles | Navigation | Testés | Specs |
 |---|---|---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-001](ecrans/ECR-001-coquille-du-site.md) | Coquille du site | actif | 0 | 11 | 11/11 | SPEC-0003, SPEC-0004, SPEC-0005, SPEC-0006, SPEC-0007, SPEC-0008, SPEC-0009, SPEC-0010 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-002](ecrans/ECR-002-vue-departement.md) | Vue Département | actif | 0 | 9 | 9/9 | SPEC-0003, SPEC-0004, SPEC-0008, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-001](ecrans/ECR-001-coquille-du-site.md) | Coquille du site | actif | 0 | 11 | 11/11 | SPEC-0003, SPEC-0004, SPEC-0005, SPEC-0006, SPEC-0007, SPEC-0008, SPEC-0009, SPEC-0010, SPEC-0012 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-002](ecrans/ECR-002-vue-departement.md) | Vue Département | actif | 0 | 9 | 9/9 | SPEC-0003, SPEC-0004, SPEC-0008, SPEC-0010, SPEC-0012 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-003](ecrans/ECR-003-vue-cdv.md) | Vue CDV | actif | 0 | 10 | 10/10 | SPEC-0005, SPEC-0010 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-004](ecrans/ECR-004-vue-projet.md) | Vue Projet | actif | 0 | 11 | 11/11 | SPEC-0006, SPEC-0010 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-005](ecrans/ECR-005-vue-obc.md) | Vue OBC | actif | 0 | 3 | 3/3 | SPEC-0007, SPEC-0010 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | Vue Collaborateur | actif | 0 | 8 | 8/8 | SPEC-0008, SPEC-0009, SPEC-0010 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-007](ecrans/ECR-007-vue-prestataire.md) | Vue Prestataire | actif | 0 | 5 | 5/5 | SPEC-0009, SPEC-0010 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | Vue Collaborateur | actif | 0 | 8 | 8/8 | SPEC-0008, SPEC-0009, SPEC-0010, SPEC-0012 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-007](ecrans/ECR-007-vue-prestataire.md) | Vue Prestataire | actif | 0 | 5 | 5/5 | SPEC-0009, SPEC-0010, SPEC-0012 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [ECR-008](ecrans/ECR-008-page-individuelle.md) | Page individuelle | actif | 0 | 4 | 4/4 | SPEC-0012 |
 
 ### Navigation — Restitution des indicateurs
 
@@ -89,6 +91,8 @@ flowchart LR
   nreste_sur_la_vue__dans_l__tat___aucun_c_["reste sur la vue, dans l'état « aucun c…"]
   nECR_007["ECR-007 — Vue Prestataire"]
   nreste_sur_la_vue___tuiles__r_partitions_["reste sur la vue ; tuiles, répartitions…"]
+  nECR_008["ECR-008 — Page individuelle"]
+  n__Mes_indicateurs____fiche_du_titulaire_["« Mes indicateurs », fiche du titulaire…"]
   nECR_001 -->|"RN-1 : Ouverture de la page"| nECR_002
   nECR_001 -->|"RN-2 : Cliquer une entrée de navigation"| nla_vue_choisie__dont_l_entr_e_devient_l_
   nECR_001 -->|"RN-3 : Ouverture de la page"| nreste_sur_la_coquille__avec_le_message_
@@ -147,6 +151,10 @@ flowchart LR
   nECR_007 -->|"RN-3 : Clic sur un en-tête triable du détail"| nreste_sur_la_vue___tri_par_cette_colonn_
   nECR_007 -->|"RN-4 : Clic sur le nom d'un prestataire"| nECR_006
   nECR_007 -->|"RN-5 : Clic sur une entrée de légende"| nreste_sur_la_vue___la_s_rie_ou_la_part_
+  nECR_008 -->|"RN-1 : Ouverture du fichier"| n__Mes_indicateurs____fiche_du_titulaire_
+  nECR_008 -->|"RN-2 : Cliquer une entrée de navigation"| nla_vue_choisie__dont_l_entr_e_devient_l_
+  nECR_008 -->|"RN-3 : Ouverture du fichier, ou première ouvertur…"| nECR_001
+  nECR_008 -->|"RN-4 : Ouverture du fichier"| nECR_001
 ```
 
 ## Éléments sans test

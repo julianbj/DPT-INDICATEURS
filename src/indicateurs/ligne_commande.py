@@ -1,5 +1,5 @@
-"""Arguments communs des commandes `python -m indicateurs` (SRV-005, SRV-010) et
-`python -m indicateurs.presentation` (SRV-017).
+"""Arguments communs des commandes `python -m indicateurs` (SRV-005, SRV-010),
+`python -m indicateurs.presentation` (SRV-017) et `python -m indicateurs.individuel` (SRV-020).
 
 Une erreur d'arguments ne termine pas le processus (pas de `sys.exit` d'argparse) : elle est rendue à la
 commande, qui écrit le message et rend son code de sortie. L'option `--sortie` est réservée aux tests

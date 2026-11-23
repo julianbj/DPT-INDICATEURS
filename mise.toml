@@ -49,6 +49,14 @@ run = "uv run python -m indicateurs.presentation --racine . --bascules config/ba
 description = "Aperçu textuel de la présentation sur le jeu synthétique des tests (sources fictives dans un dossier temporaire du système, .pptx en mémoire, rien n'est écrit dans le dépôt) : textes, tableaux, graphiques, notes de chaque diapositive et parties du paquet ; options --mois AAAA-MM (défaut 2026-09) et --cumul"
 run = "uv run python tests/apercu_presentation.py"
 
+[tasks.individuel]
+description = "Produit un fichier HTML personnel par collaborateur interne dans sortie/individuel/ (Indicateurs_<nom>_<AAAA-MM>_PERSONNEL.html), contrôlé par le scan anti-fuite ; option obligatoire --collaborateur <identifiant> ou --tous (avec --tous : fichier de correspondance et archive _NOMINATIF, à ne jamais remettre) ; rapport sans nom (SPEC-0012)"
+run = "uv run python -m indicateurs.individuel --racine . --bascules config/bascules_pole.toml"
+
+[tasks."individuel:apercu"]
+description = "Aperçu textuel de la page individuelle d'un titulaire du jeu synthétique des tests (sources fictives dans un dossier temporaire du système, page construite en mémoire, rien n'est écrit dans le dépôt) : titre, en-tête, données embarquées (SPEC-0012 CA-50)"
+run = "uv run python tests/apercu_individuel.py"
+
 [tasks.audit]
 description = "Vulnérabilités connues des dépendances (lancé en CI ; demande un accès réseau)"
 run = "[ -f uv.lock ] || { echo 'Pas de uv.lock : rien à auditer.'; exit 0; }; uv audit"
