@@ -49,7 +49,8 @@ Certains indicateurs ne dépendent d'aucun filtre de l'écran : les alertes « s
 - **Rattachement** : le `Nom` du groupe dont le `WBS` est la partie avant le point (`1.3` → groupe `1`) ; vide si ce groupe n'existe pas.
 - Sortie : nom du fichier source, nombre de lignes, et pour chaque ligne `wbs`, `libelle` (`Nom`), `code` (`REF.Texte_OPC`), `objet_cout` (`REF.Objet_de_cout`), `rattachement`.
 - Les feuilles non convertibles sont écartées de la liste et signalées par un avertissement non bloquant qui donne leur `WBS`, leur libellé et la valeur brute (libellé et valeur masqués selon les règles de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), section 7, s'ils contiennent un nom).
-- **Libellés citant une personne** : une ligne planif dont le `libelle` ou le `rattachement` contient, après repli, un nom de collaborateur de la table, l'un de ses mots de trois lettres ou plus, ou un identifiant, déclenche un avertissement non bloquant qui ne cite que son `WBS` (menace M-13). La ligne reste dans la liste ; la garantie bloquante est le scan anti-fuite de la page publique (spec du squelette du site).
+- **Libellés citant une personne** : une ligne **de la liste « sans aucune saisie »** dont le `libelle` ou le `rattachement` est détecté par le masqueur de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), section 7 (même règle : noms et identifiants de toutes les lignes non vides du fichier de charges, mots de trois caractères ou plus, identifiant entier, frontière sur les lettres, après repli) déclenche un avertissement non bloquant, une fois par ligne, qui ne cite que son `WBS` (lui-même masqué s'il contient un nom) : « `<fichier>` : la ligne `<WBS>` de la liste « sans aucune saisie » a un libellé ou un rattachement qui semble citer un collaborateur. » (menace M-13). Les feuilles qui ne sont pas dans la liste (charge non nulle ou non convertible) ne sont pas examinées par cette règle. La ligne reste dans la liste, libellé intact ; la garantie bloquante est le scan anti-fuite de la page publique ([SPEC-0003](0003-squelette-du-site-et-livrables-html.md)).
+- **Messages du planif** : tout texte du fichier cité dans un message (noms d'onglets présents, en-têtes présents, `WBS`, libellé, valeur brute) passe par le même masqueur.
 
 ### 4. Base de projection OBC
 - `annee_reference` : l'année du dernier mois des données ; `mois_ecoules` : son numéro de mois (1 à 12) ; `mois_restants` : 12 − `mois_ecoules`.
@@ -96,7 +97,7 @@ Le rapport de la commande ([SPEC-0001](0001-lecture-des-sources-et-table-de-fait
 
 ### Sécurité (modèle de menaces)
 - **CA-20** (M-12) : Une cellule contenant une formule dans une colonne lue du fichier planif arrête la commande ; le message cite le numéro de ligne et la colonne.
-- **CA-21** (M-13) : Une ligne planif dont le `libelle` ou le `rattachement` contient, après repli, un nom de collaborateur de la table, l'un de ses mots de trois lettres ou plus, ou un identifiant, déclenche un avertissement non bloquant qui ne cite que son `WBS`.
+- **CA-21** (M-13) : Une ligne de la liste « sans aucune saisie » dont le `libelle` ou le `rattachement` contient, après repli, un nom de collaborateur de la table, l'un de ses mots de trois caractères ou plus, ou un identifiant, déclenche un avertissement non bloquant qui ne cite que son `WBS` et dit que le libellé ou le rattachement « semble citer un collaborateur » ; la ligne reste dans la liste et la commande continue.
 - **CA-22** (M-14) : Si le dernier mois des données est postérieur au mois de la date de modification du fichier de charges (date fixée par le test), un avertissement non bloquant donne les deux mois ; la commande continue.
 
 ### Règles complémentaires
@@ -132,3 +133,8 @@ Le budget OBC est produit par [SPEC-0001](0001-lecture-des-sources-et-table-de-f
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-23 | Révision groupée : règle de l'avertissement « semble citer un collaborateur » alignée sur l'implémentation (lignes de la liste « sans aucune saisie » seulement, masqueur de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), message) et CA-21 reformulé ; masquage des onglets et en-têtes du planif cité ; liste `adr` du front matter sur une ligne. |

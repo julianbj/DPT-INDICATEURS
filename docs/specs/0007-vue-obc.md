@@ -61,7 +61,16 @@ Dans cet ordre :
 - **Budget annuel validé** : somme des budgets totaux des postes budgétés.
 - **Prévision au rythme (M/12 mois)**, où M est `mois_ecoules`, en cumul : budget annuel validé × M / 12. Pour un mois isolé, la tuile s'intitule **Prévision (1/12 du budget annuel)** et vaut budget annuel validé / 12.
   - **Prorata** : M est `mois_ecoules`, le numéro du dernier mois de l'année de référence, et non le nombre de mois présents dans la table ; les deux coïncident quand l'export commence en janvier. C'est le prorata de la projection, et celui d'un budget calendaire.
-- **Écart** : Consommé (objets suivis) − prévision. Une valeur positive ou nulle est précédée de « + ». Un écart strictement positif (dépassement) prend la couleur `--status-critical` ; un écart négatif ou nul, la couleur `--delta-good` (vert turquoise).
+- **Écart** : Consommé (objets suivis) − prévision. Une valeur positive ou nulle est précédée de « + ». Un écart strictement positif (dépassement) prend la couleur d'écart défavorable `--ecart-defavorable` ; un écart négatif ou nul, la couleur d'écart favorable `--ecart-favorable`.
+  - **Signe et couleur se décident sur la valeur affichée**, arrondie à une décimale : un écart dont la valeur absolue est inférieure à 0,05 JH s'affiche « +0,0 », en couleur `--ecart-favorable`, qu'il soit légèrement positif ou légèrement négatif (jamais « −0,0 ») ; un écart affiché « +0,1 » ou plus est un dépassement (`--ecart-defavorable`) ; un écart affiché négatif porte le signe moins et la couleur `--ecart-favorable`.
+  - **Couleurs par thème, contraste d'au moins 4,5:1** (révision du 2026-11-24) : le texte d'un écart a un contraste WCAG d'au moins 4,5:1 sur la surface (`--neutre-surface`) et sur le fond (`--neutre-fond`) de chaque thème (CA-41). Les deux variables sont dérivées des couleurs de marque, comme toute couleur de la feuille de style :
+
+    | Variable | Thème clair | Thème sombre |
+    |---|---|---|
+    | `--ecart-favorable` | `color-mix(in srgb, var(--vert-turquoise) 75%, black)`, soit `#007F5C` : 5,0:1 sur la surface `#FFFFFF`, 4,7:1 sur le fond `#F7F7F5` | `var(--vert-turquoise)`, soit `#00A97A` : 5,4:1 sur la surface `#1E2024`, 6,0:1 sur le fond `#141518` |
+    | `--ecart-defavorable` | `var(--bordeaux)`, soit `#B32340` : 6,5:1 sur la surface, 6,1:1 sur le fond | `color-mix(in srgb, var(--bordeaux) 65%, white)`, soit `#CE7083` : 4,9:1 sur la surface, 5,4:1 sur le fond |
+
+    Ratios calculés selon la formule de luminance relative de WCAG 2.x sur les valeurs de `src/indicateurs/site/style.css`. Ces variables ne servent qu'au texte des écarts de cette vue ; `--status-critical`, qui colore aussi des fonds de badge et des bordures d'alerte dans la Vue Projet, et `--delta-good` ne sont plus employés pour les écarts. Le signe (« + » ou moins) accompagne toujours la couleur.
 - **Projets hors socle (JH)** : Total JH des lignes de la sélection dont le poste est `Hors Socle`.
 
 ### 4. Consommé vs prévision
@@ -107,7 +116,7 @@ Dans cet ordre :
   13. Écart projeté : projection annuelle − budget annuel validé ;
   14. % budget : Total consommé / budget annuel validé, au format pourcentage de [SPEC-0003](0003-squelette-du-site-et-livrables-html.md).
 - **« — »** : dans les colonnes 6 à 14 pour un poste non budgété et pour Projets hors socle ; dans les colonnes 5 et 13 quand la projection est indisponible ; dans la colonne 14 quand le budget annuel validé du poste est nul.
-- **Écarts** (colonnes 10 à 13) : « + » devant une valeur positive ou nulle ; couleur `--status-critical` pour une valeur strictement positive, `--delta-good` sinon.
+- **Écarts** (colonnes 10 à 13) : « + » devant une valeur positive ou nulle ; couleur `--ecart-defavorable` pour une valeur strictement positive, `--ecart-favorable` sinon ; signe et couleur décidés sur la valeur affichée à une décimale, comme la tuile Écart (section 3).
 - **Pas de tri ni de dépliage** : le tableau n'a ni en-tête triable ni ligne dépliable.
 - **Contrôle de cohérence visible** : si la somme des Total consommé de toutes les lignes, Projets hors socle compris, diffère de plus de 0,01 JH du Total JH de la sélection, « Écart de cohérence : somme des lignes (X JH) ≠ total (Y JH). » s'affiche en tête du tableau.
 
@@ -152,8 +161,8 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
 - **CA-6** : L'indication sous les filtres est « Chiffres cumulés sur les 3 mois disponibles. » sur la table de CA-1, et « Chiffres du mois sélectionné uniquement. » avec un mois choisi.
 
 ### Tuiles
-- **CA-7** : Sur le jeu OBC, en cumul, les tuiles valent : Consommé (objets suivis) 84,0 ; Budget annuel validé 180,0 ; « Prévision au rythme (9/12 mois) » 135,0 ; Écart −51,0, sans « + », couleur `--delta-good` ; Projets hors socle (JH) 40,0.
-- **CA-8** : Sur le jeu OBC, avec « Septembre 2026 » choisi et un consommé de septembre de 20 JH sur les postes budgétés, la tuile de prévision s'intitule « Prévision (1/12 du budget annuel) » et vaut 15,0, et l'Écart affiche « +5,0 » en couleur `--status-critical`.
+- **CA-7** : Sur le jeu OBC, en cumul, les tuiles valent : Consommé (objets suivis) 84,0 ; Budget annuel validé 180,0 ; « Prévision au rythme (9/12 mois) » 135,0 ; Écart −51,0, sans « + », couleur `--ecart-favorable` ; Projets hors socle (JH) 40,0.
+- **CA-8** : Sur le jeu OBC, avec « Septembre 2026 » choisi et un consommé de septembre de 20 JH sur les postes budgétés, la tuile de prévision s'intitule « Prévision (1/12 du budget annuel) » et vaut 15,0, et l'Écart affiche « +5,0 » en couleur `--ecart-defavorable`.
 - **CA-9** : La tuile Budget annuel validé garde la même valeur quels que soient la période et le pôle.
 
 ### Consommé vs prévision
@@ -172,7 +181,7 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
 - **CA-18** : Sur le jeu OBC, en cumul, la ligne ARCURB affiche, dans l'ordre des 14 colonnes : ARCURB, 45,0, 9,0, 54,0, 72,0, 100,0, 20,0, 120,0, 90,0, −36,0, −30,0, −6,0, −48,0, 45 %.
 - **CA-19** : La ligne `OPESEC` affiche ses JH et sa projection, et « — » dans les colonnes 6 à 14 ; la ligne Projets hors socle affiche « — » dans les colonnes 6 à 14.
 - **CA-20** : Un poste budgété sans aucune ligne dans la sélection a une ligne à 0,0 JH consommé, une Prévision égale à son budget au prorata et un Écart égal à l'opposé de cette prévision ; il figure aussi dans le graphique Consommé vs prévision avec une barre Consommé nulle.
-- **CA-21** : Un écart nul s'affiche « +0,0 » en couleur `--delta-good` ; un écart de 2,5 JH, « +2,5 » en couleur `--status-critical`.
+- **CA-21** : Un écart nul s'affiche « +0,0 » en couleur `--ecart-favorable` ; un écart de 0,04 JH et un écart de −0,04 JH s'affichent aussi « +0,0 » en couleur `--ecart-favorable` ; un écart de 2,5 JH, « +2,5 » en couleur `--ecart-defavorable`.
 - **CA-22** : Une ligne de `poste_obc` vide figure dans le tableau sous le libellé « Non renseigné ».
 - **CA-23** : Quand le moteur, remplacé par un double qui fausse un total, rend une somme des lignes du tableau différente de plus de 0,01 JH du Total JH de la sélection, le tableau contient « Écart de cohérence : somme des lignes (X JH) ≠ total (Y JH). » ; sur des données cohérentes, il n'en contient aucune.
 - **CA-24** : Avec un pôle sans aucune ligne dans le mois choisi, les tuiles de consommé valent 0, Budget annuel validé et prévision gardent leur valeur, et le tableau ne contient que les postes budgétés, à 0,0 JH consommé.
@@ -203,6 +212,9 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
 - **CA-39** : En version publique, sur un jeu dont les mois de 2026 sont `2026-06`, `2026-07` et `2026-08`, où seul `2026-07` n'est pas publié, la ligne « Les mois non publiés comptent comme des mois sans saisie dans la prévision, les écarts et la projection. » s'affiche sous l'indication de la projection en cumul ; elle est absente avec « Août 2026 » choisi, absente de la version nominative, et absente de la version publique sur le jeu de [SPEC-0003](0003-squelette-du-site-et-livrables-html.md) CA-59, où le seul mois non publié, `2026-09`, suit le dernier mois publié.
 - **CA-40** : Sur le jeu OBC, en cumul, le graphique Projection à l'année a les piles ARCURB, ISGOVE et « Projets hors socle », dans cet ordre, sans `OPESEC`, alors que la ligne `OPESEC` du tableau affiche sa Projection fin d'année, 6,7 JH.
 
+### Révision du 2026-11-24
+- **CA-41** : Dans `src/indicateurs/site/style.css`, les valeurs de `--ecart-favorable` et de `--ecart-defavorable`, résolues pour le thème clair (`:root`) puis pour le thème sombre (`prefers-color-scheme: dark`), `color-mix(in srgb, …)` calculé, ont chacune un contraste WCAG 2.x d'au moins 4,5:1 avec `--neutre-surface` et avec `--neutre-fond` du même thème ; le vert favorable du thème clair est plus sombre que `--vert-turquoise`, le rouge défavorable du thème sombre plus clair que `--bordeaux`.
+
 ## Cas limites et erreurs
 - **Budget sans consommé** : le poste reste affiché à 0 (CA-20).
 - **Consommé sans budget** : le poste est dans le tableau avec « — », pas dans les graphiques ni dans le Consommé (objets suivis).
@@ -217,7 +229,7 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
 ## Écrans
 | Écran | Changement |
 |---|---|
-| [ECR-005](../ecrans/ECR-005-vue-obc.md) — Vue OBC | créé |
+| [ECR-005](../ecrans/ECR-005-vue-obc.md) — Vue OBC | créé ; révision du 2026-11-23 : donnée `ecart` précisée (valeur affichée, « +0,0 », contraste) ; révision du 2026-11-24 : couleurs d'écart par thème, `--ecart-favorable` et `--ecart-defavorable` (données `ecart` et `detail_obc`) |
 | [ECR-001](../ecrans/ECR-001-coquille-du-site.md) — Coquille du site | modifié : la navigation compte une quatrième entrée, « Vue OBC », après « Vue Projet » (donnée `vues`, CA-29) |
 
 ## Services
@@ -241,7 +253,7 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
   - M-17 : CA-32 ; les libellés du référentiel entrent dans la zone des données décodées.
   - Diffusion publique du budget, de la prévision, des écarts et de la projection : décidée (section 9, CA-34) ; ce sont des agrégats par objet de coût, et le budget est déjà dans le bloc public.
   - Pas de nouvelle menace.
-- **Charte** : la feuille de style gagne `--delta-good` (vert turquoise) et la teinte éclaircie de projection, dérivées des couleurs de marque ; `--status-critical` et la série Hors Socle viennent de [SPEC-0006](0006-vue-projet.md) (à ajouter ici si cette spec est livrée seule).
+- **Charte** : la feuille de style gagne `--delta-good` (vert turquoise) et la teinte éclaircie de projection, dérivées des couleurs de marque ; `--status-critical` et la série Hors Socle viennent de [SPEC-0006](0006-vue-projet.md) (à ajouter ici si cette spec est livrée seule). Révision du 2026-11-24 : la feuille de style gagne `--ecart-favorable` et `--ecart-defavorable`, définies pour chaque thème (section 3) ; `--delta-good`, qui ne sert plus qu'aux écarts, peut être retirée.
 - **Architecture** : aucun nouveau composant ; la vue Conteneurs n'est pas modifiée.
 - **Différences assumées avec l'ancien outil** :
   - la vue ne porte que sur l'année de référence, que son titre affiche ; l'ancien outil additionnait tous les mois présents ;
@@ -254,3 +266,9 @@ Jeu de référence des critères CA-7 à CA-24 (« jeu OBC ») : dernier mois de
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-24 | Contraste des écarts décidé par l'utilisateur : une variante par thème, au moins 4,5:1 sur la surface et le fond de chaque thème ; variables `--ecart-favorable` (`#007F5C` clair, `#00A97A` sombre) et `--ecart-defavorable` (`#B32340` clair, `#CE7083` sombre), dérivées des couleurs de marque (section 3, CA-41) ; CA-7, CA-8 et CA-21 reformulés sur ces variables ; question ouverte close. |
+| 2026-11-23 | Révision groupée : signe et couleur des écarts décidés sur la valeur affichée à une décimale (« +0,0 » favorable pour un écart de valeur absolue inférieure à 0,05 JH, jamais « −0,0 »), CA-21 complété ; contraste des couleurs d'écart consigné comme limite connue et question ouverte ; liste `adr` du front matter sur une ligne. |

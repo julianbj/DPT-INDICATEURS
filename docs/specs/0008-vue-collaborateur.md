@@ -153,6 +153,8 @@ SRV-007 ajoute la colonne **`rang_categorie`** aux données embarquées de la **
 
 Ce sont les catégories exclusives de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), règle 10, dans l'ordre d'affichage de l'ancien outil. Le JS ne connaît les rangs 1 à 3 que comme constantes d'affichage (couleurs) ; les libellés viennent de `categorie`.
 
+SRV-007 ajoute aussi au bloc de la **version nominative seulement** la liste **`categories`** : les trois catégories, dans l'ordre de leur rang, chacune avec son `rang` et son `libelle`. Elle donne le libellé d'une tuile de catégorie qui n'a aucune ligne dans la sélection (CA-13), que le JS ne pourrait pas lire dans `categorie` ; quand la sélection a des lignes de la catégorie, le libellé lu dans `categorie` prime. Le décodage rend une liste vide quand la clé est absente.
+
 Les autres valeurs utilisées existent déjà : `id_collaborateur`, `nom`, `categorie`, `est_projet`, `cle_projet`, `code_projet`, `libelle_projet`, `activite`, `objet_cout`, `parent`, `cdv`, `groupe_activite` et `ordre_parent`. Le nom affiché suit la règle de [SPEC-0004](0004-vue-departement.md), section 8, déjà appliquée par le code d'affichage au classement.
 
 ## Critères d'acceptation
@@ -256,7 +258,7 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 ## Écrans
 | Écran | Changement |
 |---|---|
-| [ECR-006](../ecrans/ECR-006-vue-collaborateur.md) — Vue Collaborateur | créé |
+| [ECR-006](../ecrans/ECR-006-vue-collaborateur.md) — Vue Collaborateur | créé ; révision du 2026-11-23 : donnée `categories` (libellé d'une tuile sans ligne) |
 | [ECR-001](../ecrans/ECR-001-coquille-du-site.md) — Coquille du site | modifié : la navigation de la page nominative gagne une cinquième entrée, « Vue Collaborateur », absente de la page publique (donnée `vues`) ; nouvelle règle ECR-001 RN-6 (ouverture d'une vue depuis une autre vue) |
 | [ECR-002](../ecrans/ECR-002-vue-departement.md) — Vue Département | modifié : les lignes du classement ouvrent la fiche du collaborateur, celles du niveau 3 du tableau non ; ECR-002 RN-9 retirée, remplacée par ECR-002 RN-10 |
 
@@ -269,7 +271,8 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 
 ## Interfaces et données
 - **Table embarquée nominative** : une colonne d'affichage s'ajoute à celles de [SPEC-0004](0004-vue-departement.md) à [SPEC-0006](0006-vue-projet.md), `rang_categorie` (entier de 1 à 3).
-- **Table embarquée publique** : inchangée.
+- **Bloc nominatif** : la clé `categories` s'ajoute, liste ordonnée de `{ rang, libelle }` (section 9).
+- **Table et bloc publics** : inchangés.
 
 ## Impacts
 - **Sécurité** :
@@ -291,3 +294,8 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-23 | Révision groupée : liste `categories` du bloc nominatif décrite (section 9, Interfaces et données), qui donne le libellé d'une tuile de catégorie sans ligne ; liste `adr` du front matter sur une ligne. Aucun critère reformulé. |

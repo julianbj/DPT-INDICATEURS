@@ -28,6 +28,8 @@ La Vue Département est la vue d'ensemble du département : ce que représentent
 - **Navigation vers la Vue Collaborateur** depuis le classement ou le niveau collaborateur : cette vue n'est pas encore livrée.
 - **Pôle OGUR comme axe de regroupement avec sous-totaux** : évolution prévue par l'ancien outil, non reprise. Le pôle reste un filtre.
 
+Note de la révision du 2026-11-23 : les deux premiers points ont été livrés depuis par d'autres specs, qui modifient cette vue : [SPEC-0008](0008-vue-collaborateur.md) rend cliquables les lignes du classement (section 8, « Clic ») et [SPEC-0010](0010-exports-image-et-excel-dans-le-navigateur.md) ajoute les exports. L'état courant de l'écran est décrit par [ECR-002](../ecrans/ECR-002-vue-departement.md).
+
 ## Comportement attendu
 L'écran est décrit par [ECR-002](../ecrans/ECR-002-vue-departement.md). Les règles ci-dessous sont celles qui dépendent des données.
 
@@ -42,7 +44,7 @@ L'écran est décrit par [ECR-002](../ecrans/ECR-002-vue-departement.md). Les r�
   - puis chaque pôle présent, trié segment par segment comme des nombres (`A.5.2.1` avant `A.5.10.0`) ;
   - en version publique, ce sont les libellés publics de pôle : chaque pôle publié au moins un mois, plus `Autres pôles` s'il est publié au moins un mois, en dernier ([SPEC-0003](0003-squelette-du-site-et-livrables-html.md), section 4 ; [ADR-0004](../decisions/0004-version-publique-agregee.md)). Le libellé public vide (groupe non diffusé) n'est jamais proposé. Le seuil s'appliquant mois par mois, un pôle choisi en cumul ne porte que sur les mois où il est publié ; ses JH des autres mois sont dans `Autres pôles` quand celui-ci est publié ce mois-là, et sinon seulement dans « Tous les pôles OGUR ». `Autres pôles` suit la même règle que les pôles : il reste dans la liste, et le choisir avec un mois où il n'est pas publié donne une sélection vide.
 - **Regroupements** :
-  - « Tous » (valeur initiale), « CDV (1-9) » (lignes dont `cdv` est non vide) ou « Hors CDV » ;
+  - « Tous » (valeur initiale), « CDV numérotées » (lignes dont `cdv` est non vide, quel que soit le numéro : une CDV 10 est retenue ; intitulé commun aux vues Département, CDV et Prestataire, [SPEC-0005](0005-vue-cdv.md), section 1) ou « Hors CDV » ;
   - ce filtre s'applique au graphique « Répartition par regroupement (Parent) » et au tableau seulement.
 - **Portée des filtres** :
   - mois et pôle s'appliquent aux tuiles, au camembert, au graphique par regroupement, au tableau et au classement ;
@@ -71,7 +73,7 @@ L'écran est décrit par [ECR-002](../ecrans/ECR-002-vue-departement.md). Les r�
   - En version publique, il est lu dans les effectifs précalculés ([SPEC-0003](0003-squelette-du-site-et-livrables-html.md)). Quand le pôle choisi est `Autres pôles`, aucun effectif n'est embarqué et la tuile affiche « — », y compris quand la sélection est vide (mois où `Autres pôles` n'est pas publié). Pour tout autre pôle, une sélection vide affiche 0, comme les autres tuiles.
 
 ### 3. Répartition par groupe d'activité (camembert)
-- **Parts** : une part par groupe de la table de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md). Les 9 CDV forment une seule part, `CDV`.
+- **Parts** : une part par groupe de la table de [SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md). Les CDV numérotées forment une seule part, `CDV`.
 - **Ordre** : celui de la table, puis « Non classé » (`groupe_activite` vide) en dernier.
 - **Parts omises** : une part dont le total est nul n'est pas dessinée.
 - **Valeurs** : Total JH (interne + AT).
@@ -122,9 +124,10 @@ L'écran est décrit par [ECR-002](../ecrans/ECR-002-vue-departement.md). Les r�
     - colonnes de mois.
   - Une activité dont le total est nul dans la sélection du regroupement n'est pas affichée ; une activité de total négatif l'est, comme aux niveaux 1 et 3.
   - Tri initial par Total JH décroissant. Les en-têtes Activité, Objet de coût, Effectif (nominatif seulement), JH interne, JH AT et Total JH sont triables ; un second clic inverse l'ordre.
+  - **Sens du premier clic** : sur une colonne de texte (Activité, Objet de coût), ordre alphabétique croissant (comparaison en français, sans tenir compte de la casse ni des accents, nombres comparés comme des nombres) ; sur une colonne de nombres (Effectif, JH interne, JH AT, Total JH), ordre décroissant. Un clic sur la colonne de tri en cours inverse l'ordre : un premier clic sur Total JH, déjà trié par ordre décroissant, le passe en croissant. À valeur égale, les lignes sont rangées par leur libellé.
 - **Niveau 3, collaborateur** (version nominative seulement) : cliquer une activité déplie ou replie la liste des collaborateurs dont le total sur cette activité, dans la sélection, est non nul.
   - Colonnes : Collaborateur (nom affiché, section 8), Pôle OGUR, Part : part du collaborateur dans le total de l'activité, JH interne, JH AT, Total JH, colonnes de mois.
-  - Tri initial par Total JH décroissant.
+  - Tri initial par Total JH décroissant. Les en-têtes JH interne, JH AT et Total JH sont triables (même règle de sens que le niveau 2) ; Collaborateur, Pôle OGUR, Part et les colonnes de mois ne le sont pas.
   - En version publique, les activités ne se déplient pas et n'ont pas de chevron.
 - **État de dépliage et tri** : l'état de dépliage d'une ligne est conservé à travers les changements de filtre tant que la ligne existe. Le tri choisi vaut pour tous les niveaux dépliés de même rang.
 - **Contrôle de cohérence visible** :
@@ -156,7 +159,7 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 - **CA-2** : Une table qui contient `2026-01` et `2027-01` donne deux options de période distinctes, et le choix de « Janvier 2027 » n'additionne aucune saisie de `2026-01`.
 - **CA-3** : Avec les pôles `A.5.10.0`, `A.5.2.1` et `A.5.0.0`, le filtre Pôle OGUR propose « Tous les pôles OGUR », puis `A.5.0.0`, `A.5.2.1`, `A.5.10.0`.
 - **CA-4** : Avec un mois et un pôle choisis, les tuiles, le camembert, le graphique par regroupement, le tableau et le classement ne portent que sur les lignes de ce mois et de ce pôle ; l'évolution mensuelle porte sur tous les mois de ce pôle.
-- **CA-5** : Le filtre « CDV (1-9) » ne retient, dans le graphique par regroupement et dans le tableau, que les lignes dont `cdv` est non vide, et « Hors CDV » que les autres ; les tuiles et le camembert ne changent pas.
+- **CA-5** : Le filtre « CDV numérotées » ne retient, dans le graphique par regroupement et dans le tableau, que les lignes dont `cdv` est non vide, et « Hors CDV » que les autres ; les tuiles et le camembert ne changent pas.
 
 ### Tuiles
 - **CA-6** : Sur une table synthétique dont les totaux sont connus, les tuiles affichent Total JH, JH interne, JH AT, Part AT, Effectif, Regroupements et Activités / projets égaux aux valeurs attendues, au format de [SPEC-0003](0003-squelette-du-site-et-livrables-html.md) (CA-39).
@@ -204,6 +207,9 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 - **CA-36** : Dans un regroupement, une activité dont le total (JH interne + JH AT) est nul dans la sélection n'apparaît pas au niveau 2, même si ses lignes ont des JH non nuls qui se compensent ; une activité de total négatif apparaît.
 - **CA-37** (M-15) : En version publique, sur une table publique dont les lignes portent `2026-07` et `2026-08`, la table de faits comptant aussi `2026-09`, mois non publié : le filtre Période propose « Tous les mois (cumulé) », « Juillet 2026 », « Août 2026 », sans « Septembre 2026 » ; en cumul, l'indication est « Chiffres cumulés sur les 2 mois disponibles. », l'évolution mensuelle a deux barres et le tableau deux colonnes de mois.
 
+### Révision du 2026-11-24
+- **CA-38** : Les boutons Regroupements de la Vue Département ont pour textes, dans l'ordre, « Tous », « CDV numérotées », « Hors CDV » ; aucun ne contient `1-9`.
+
 ## Cas limites et erreurs
 - **JH négatifs** : ils entrent dans les sommes. Un regroupement de total négatif s'affiche, car seul un total nul est omis.
 - **Une activité sous deux Parents d'un même groupe** : une seule ligne au niveau 2, qui somme les deux.
@@ -213,7 +219,7 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 ## Écrans
 | Écran | Changement |
 |---|---|
-| [ECR-002](../ecrans/ECR-002-vue-departement.md) — Vue Département | créé ; révision du 2026-11-13 : activités de total nul omises au niveau 2, mois non publiés absents du filtre Période public |
+| [ECR-002](../ecrans/ECR-002-vue-departement.md) — Vue Département | créé ; révision du 2026-11-13 : activités de total nul omises au niveau 2, mois non publiés absents du filtre Période public ; révision du 2026-11-23 : ECR-002 RN-5 précisée (sens du premier clic, en-têtes triables du niveau 3), « CDV (1-9) » CDV 10 comprise ; révision du 2026-11-24 : option renommée « CDV numérotées » |
 | [ECR-001](../ecrans/ECR-001-coquille-du-site.md) — Coquille du site | inchangé : la Vue Département est l'entrée de navigation et la vue initiale déjà prévues ([ECR-001](../ecrans/ECR-001-coquille-du-site.md) RN-1) |
 
 ## Services
@@ -238,3 +244,9 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-24 | Option « CDV (1-9) » renommée « CDV numérotées », décision de l'utilisateur commune aux vues Département, CDV et Prestataire (section 1, CA-5 reformulé, CA-38). |
+| 2026-11-23 | Révision groupée : sens du premier clic de tri précisé (texte croissant, nombres décroissants, inversion sur la colonne en cours, départage par libellé) ; en-têtes triables du niveau 3 (JH interne, JH AT, Total JH) ; option « CDV (1-9) » : CDV numérotées au-delà de 9 comprises ; note sur les points hors périmètre livrés depuis par [SPEC-0008](0008-vue-collaborateur.md) et [SPEC-0010](0010-exports-image-et-excel-dans-le-navigateur.md) ; liste `adr` du front matter sur une ligne. Aucun critère reformulé. |

@@ -35,9 +35,9 @@ L'écran est décrit par [ECR-003](../ecrans/ECR-003-vue-cdv.md). Les règles ci
 - **Période** et **Pôle OGUR** : mêmes options, même ordre et mêmes règles publiques que la Vue Département ([SPEC-0004](0004-vue-departement.md), section 1). La version publique ne propose que les mois publiés et les libellés publics de pôle ; le libellé vide n'est jamais proposé.
 - **Périmètre** :
   - « Ensemble des activités » (valeur initiale) : toutes les lignes ;
-  - « Projets uniquement » : lignes dont `code_projet` est non vide, seule définition d'une ligne projet ([SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), règle 5) ;
+  - « Projets uniquement » : lignes dont `code_projet` est non vide, seule définition d'une ligne projet ([SPEC-0001](0001-lecture-des-sources-et-table-de-faits.md), règle 5), **quelle que soit leur catégorie** : une ligne du groupe `Activité post projets` dont l'activité commence par un code projet (catégorie `Activités projets terminés`) est retenue (CA-43). Cette règle est décidée (révision du 2026-11-24) : la vue ne passe pas sur `est_projet`. La Vue Projet ([SPEC-0006](0006-vue-projet.md)), elle, ne retient que la catégorie `Projets` (`est_projet`) : ses « Projets distincts » peuvent donc différer de ceux de la tuile de cette vue ;
   - « Hors projets » : lignes dont `code_projet` est vide.
-- **Regroupements** : « Tous », « CDV (1-9) » (lignes dont `cdv` est non vide, **valeur initiale**) ou « Hors CDV ».
+- **Regroupements** : « Tous », « CDV numérotées » (**valeur initiale**) ou « Hors CDV ». L'option « CDV numérotées » retient les lignes dont `cdv` est non vide, **quel que soit le numéro** : une CDV 10 ou au-delà est retenue (cas limite « CDV numérotée au-delà de 9 »), comme sur la diapositive CDV de la présentation ([SPEC-0011](0011-presentation-powerpoint-du-mois.md)). Son intitulé ne cite aucun nombre de CDV : il remplace l'ancien « CDV (1-9) », qui laissait croire aux seules CDV 1 à 9 (révision du 2026-11-24). Le même intitulé, constante unique du code d'affichage, sert aux vues Département et Prestataire.
 - **Portée des filtres** :
 
   | Élément | Période | Pôle | Périmètre | Regroupements |
@@ -66,12 +66,12 @@ L'écran est décrit par [ECR-003](../ecrans/ECR-003-vue-cdv.md). Les règles ci
 - **Clic sur une barre** : même effet que le clic sur une part du camembert (section 4), aligné sur la Vue Département : le bloc du détail de même `parent` se déplie s'il ne l'était pas (il ne se replie jamais à ce clic), défile jusqu'à être visible et reste surligné 2,6 secondes, ou jusqu'au clic suivant. Transverses compris : chaque `parent` a son propre bloc (section 7). Le graphique et le détail suivent les mêmes filtres, donc le bloc d'une barre existe toujours.
 
 ### 4. Répartition des JH entre les CDV (camembert)
-- **Titre** : « Répartition des JH entre les 9 CDV ».
+- **Titre** : « Répartition des JH entre les CDV numérotées ».
 - **Parts** : une par `parent` dont `cdv` est non vide et dont le total est strictement positif, dans l'ordre de `ordre_parent`, dans le sens horaire depuis midi. Les regroupements transverses ne sont jamais une part.
 - **Couleur** : celle de la CDV dans la palette CDV, indexée sur le numéro ([SPEC-0003](0003-squelette-du-site-et-livrables-html.md), section 10) ; un numéro hors de 1 à 9 prend le ton neutre.
 - **Étiquette** : valeur et pourcentage sur chaque part, masqués sous 3 % du total, comme la Vue Département.
 - **Légende sous le graphique** : « X JH représentées », où X est la somme des parts, puis le rappel du contexte « <périmètre> · <mois> », complété de « · pôle <pôle> » quand un pôle est choisi. Le périmètre est « Ensemble des activités », « Projets uniquement » ou « Hors projets » ; le mois est « Tous les mois » ou le mois choisi (`Septembre 2026`).
-- **Indication** : « Les regroupements transverses ne sont pas comptés ici (100% = les 9 CDV numérotées) — périmètre : <périmètre en minuscules>. »
+- **Indication** : « Les regroupements transverses ne sont pas comptés ici (100 % = les CDV numérotées) — périmètre : <périmètre en minuscules>. », avec une espace insécable (U+00A0) entre `100` et `%`, comme les pourcentages du site.
 - **Clic sur une part** : le bloc du détail de même `parent` se déplie s'il ne l'était pas (il ne se replie jamais à ce clic), défile jusqu'à être visible et reste surligné 2,6 secondes, ou jusqu'au clic suivant. S'il n'existe pas avec les filtres actifs (« Hors CDV », par exemple), le message « Cette CDV n'est pas visible avec les filtres actuels. » s'affiche.
 
 ### 5. Focus CDV 8
@@ -116,6 +116,7 @@ L'écran est décrit par [ECR-003](../ecrans/ECR-003-vue-cdv.md). Les règles ci
   - Niveau 2 : Code, Activité, Nature, Objet de coût, Collaborateurs (version nominative seulement), JH interne, JH AT et Total JH.
   - Niveau 3 : Collaborateur, Pôle OGUR, JH interne, JH AT et Total JH.
   - Les colonnes de mois ne sont pas triables. Un clic trie par la colonne, un nouveau clic sur le même en-tête inverse l'ordre. Le tri choisi vaut pour tous les niveaux dépliés de même rang, de tous les blocs.
+  - **Sens du premier clic**, comme la Vue Département : ordre alphabétique croissant pour une colonne de texte (Code, Activité, Nature, Objet de coût, Collaborateur, Pôle OGUR), ordre décroissant pour une colonne de nombres (Collaborateurs, JH interne, JH AT, Total JH) ; un clic sur la colonne de tri en cours inverse l'ordre ; à valeur égale, les lignes sont rangées par leur libellé.
 - **État de dépliage et tri** : l'état d'un bloc et d'une activité est conservé à travers les changements de filtre tant que la ligne existe ; le tri choisi l'est aussi.
 - **Contrôle de cohérence visible** : même message que la Vue Département, « Écart de cohérence : somme des lignes (X JH) ≠ total (Y JH). », affiché quand l'écart dépasse 0,01 JH :
   - en tête du détail, si la somme des blocs diffère du total de la sélection ;
@@ -139,7 +140,7 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 
 ### Filtres
 - **CA-1** : Sur la table de [SPEC-0004](0004-vue-departement.md) CA-1 et celle de [SPEC-0004](0004-vue-departement.md) CA-3, les filtres Période et Pôle OGUR de la Vue CDV proposent les mêmes options, dans le même ordre, que ceux de la Vue Département.
-- **CA-2** : À l'ouverture de la vue, le Périmètre vaut « Ensemble des activités », les Regroupements « CDV (1-9) », la Période « Tous les mois (cumulé) » et le Pôle « Tous les pôles OGUR » ; le détail ne contient que des blocs de `parent` dont `cdv` est non vide, tous repliés.
+- **CA-2** : À l'ouverture de la vue, le Périmètre vaut « Ensemble des activités », les Regroupements « CDV numérotées », la Période « Tous les mois (cumulé) » et le Pôle « Tous les pôles OGUR » ; le détail ne contient que des blocs de `parent` dont `cdv` est non vide, tous repliés.
 - **CA-3** : Avec « Projets uniquement », les tuiles, le graphique JH par CDV, le camembert, le Focus CDV 8, l'évolution et le détail ne portent que sur les lignes dont `code_projet` est non vide ; avec « Hors projets », que sur les autres.
 - **CA-4** : Avec « Hors CDV », les tuiles, le graphique JH par CDV, le Focus CDV 8 et le détail ne portent que sur les lignes dont `cdv` est vide (Focus vide) ; le camembert et l'évolution sont identiques à ceux de « Tous ».
 - **CA-5** : Avec un mois et un pôle choisis, les tuiles, le graphique JH par CDV, le camembert, le Focus CDV 8, l'évolution et le détail ne portent que sur les lignes de ce mois et de ce pôle.
@@ -188,12 +189,16 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 
 ### Alignement sur la Vue Département et état des vues
 - **CA-38** : Le clic sur la barre d'un `parent` du graphique JH par CDV, Parent de CDV ou Parent transverse (`PIN-1 Instance`), désigne le bloc du détail de même `parent` : déplié s'il était replié, encore déplié s'il l'était déjà ; avec chacun des filtres Regroupements, chaque barre du graphique a un bloc de même `parent` dans le détail.
-- **CA-39** : Dans un bloc déplié, un clic sur l'en-tête Activité du niveau 2 range les activités dans l'ordre alphabétique de `libelle_activite` ou dans l'ordre inverse, et un nouveau clic inverse cet ordre ; le tri s'applique aux niveaux 2 de tous les blocs dépliés, y compris un bloc déplié après le clic, et il est conservé après un changement de mois.
+- **CA-39** : Dans un bloc déplié, un premier clic sur l'en-tête Activité du niveau 2 range les activités dans l'ordre alphabétique croissant de `libelle_activite`, et un nouveau clic inverse cet ordre ; le tri s'applique aux niveaux 2 de tous les blocs dépliés, y compris un bloc déplié après le clic, et il est conservé après un changement de mois.
 - **CA-40** : En version nominative, un clic sur l'en-tête JH AT du niveau 3 d'une activité dépliée range ses collaborateurs par JH AT, et un nouveau clic inverse l'ordre ; le tri vaut pour les niveaux 3 de toutes les activités dépliées. Les en-têtes des colonnes de mois ne sont pas triables, ni, en version publique, l'en-tête Collaborateurs.
 - **CA-41** : Après avoir choisi « Septembre 2026 » et « Projets uniquement », déplié un bloc et trié son niveau 2 par Activité dans la Vue CDV, passer à la Vue Département puis revenir à la Vue CDV retrouve ces filtres, ce bloc déplié et ce tri ; de même, la Vue Département retrouve ses filtres, ses lignes dépliées et son tri quand on y revient ([ECR-001](../ecrans/ECR-001-coquille-du-site.md) RN-2).
 
 ### Colonne `libelle_activite`
 - **CA-42** : `libelle_activite` vaut `Refonte` pour les activités `P26-104 – Refonte` (tiret demi-cadratin U+2013), `P26-104 — Refonte` (tiret cadratin U+2014), `P26-104 - Refonte` (tiret ASCII) et `P26-104 –- Refonte` (suite mêlant espaces et tirets), chacune de `code_projet` `P26-104` ; elle vaut `P26-104 –` pour `P26-104 –` (retrait qui ne laisse rien).
+
+### Révision du 2026-11-24
+- **CA-43** : Avec « Projets uniquement », une ligne de catégorie `Activités projets terminés` dont le `code_projet` est `P26-104` entre dans les tuiles et le détail de la vue, et `P26-104` compte dans « Projets distincts » ; la même ligne n'entre pas dans la Vue Projet ([SPEC-0006](0006-vue-projet.md) CA-10).
+- **CA-44** : Les boutons Regroupements de la Vue CDV ont pour textes, dans l'ordre, « Tous », « CDV numérotées », « Hors CDV » ; le titre du camembert est « Répartition des JH entre les CDV numérotées » et son indication « Les regroupements transverses ne sont pas comptés ici (100 % = les CDV numérotées) — périmètre : ensemble des activités. » sans filtre, l'espace entre `100` et `%` étant U+00A0 ; aucun de ces textes ne contient `1-9` ni `9 CDV`.
 
 ## Cas limites et erreurs
 - **JH négatifs** : ils entrent dans les sommes. Un bloc ou une activité de total négatif s'affiche, seul un total nul est omis. Le camembert ne dessine que les parts strictement positives : la somme de ses parts peut alors dépasser le total des lignes de CDV, et sa légende donne la somme des parts.
@@ -207,7 +212,7 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 ## Écrans
 | Écran | Changement |
 |---|---|
-| [ECR-003](../ecrans/ECR-003-vue-cdv.md) — Vue CDV | créé |
+| [ECR-003](../ecrans/ECR-003-vue-cdv.md) — Vue CDV | créé ; révision du 2026-11-23 : ECR-003 RN-10 précisée (sens du premier clic), « CDV (1-9) » CDV 10 comprise ; révision du 2026-11-24 : option « CDV numérotées », titre et indication du camembert sans nombre de CDV |
 | [ECR-001](../ecrans/ECR-001-coquille-du-site.md) — Coquille du site | modifié : la navigation compte une seconde entrée, « Vue CDV », après « Vue Département » (donnée `vues`) ; [ECR-001](../ecrans/ECR-001-coquille-du-site.md) RN-2 : une vue retrouve, quand on y revient, ses filtres, ses dépliages et ses tris (CA-41) |
 
 ## Services
@@ -242,3 +247,9 @@ Les critères de rendu se vérifient sur les fonctions de préparation de la vue
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-24 | Décisions de l'utilisateur reportées : périmètre « Projets uniquement » maintenu sur `code_projet` non vide, `Activités projets terminés` comprises (CA-43) ; option « CDV (1-9) » renommée « CDV numérotées », titre du camembert « Répartition des JH entre les CDV numérotées », indication « (100 % = les CDV numérotées) » (CA-2 reformulé, CA-44) ; deux questions ouvertes closes. |
+| 2026-11-23 | Révision groupée : périmètre « Projets uniquement » précisé (toute ligne de `code_projet` non vide, `Activités projets terminés` comprises, différence avec la Vue Projet) ; option « CDV (1-9) » : règle `cdv` non vide confirmée, CDV 10 comprise, intitulé à corriger (question ouverte sur le libellé) ; sens du premier clic de tri précisé et CA-39 resserré (premier clic : ordre alphabétique croissant) ; liste `adr` du front matter sur une ligne. |

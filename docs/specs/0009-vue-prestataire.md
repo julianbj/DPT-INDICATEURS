@@ -58,7 +58,7 @@ L'écran est décrit par [ECR-007](../ecrans/ECR-007-vue-prestataire.md). Les r�
 ### 3. Filtres
 - **Période** et **Pôle OGUR** : mêmes options et même ordre que la Vue Département ([SPEC-0004](0004-vue-departement.md), section 1), version nominative. Valeurs initiales : « Tous les mois (cumulé) » et « Tous les pôles OGUR ».
 - **Regroupements** :
-  - choix : « Tous » (valeur initiale), « CDV (1-9) » (lignes dont `cdv` est non vide) ou « Hors CDV » ;
+  - choix : « Tous » (valeur initiale), « CDV numérotées » (lignes dont `cdv` est non vide, quel que soit le numéro, CDV 10 comprise ; intitulé commun aux vues Département, CDV et Prestataire, [SPEC-0005](0005-vue-cdv.md), section 1) ou « Hors CDV » ;
   - même définition que dans la Vue Département.
 - **Portée** : les trois filtres s'appliquent à tous les éléments, sauf à l'évolution mensuelle, qui suit le pôle et les regroupements mais montre toujours tous les mois. Contrairement à la Vue Département, le filtre Regroupements s'applique aussi aux tuiles et aux répartitions, comme dans l'ancienne Vue Prestataire.
 - **Périmètre de comparaison** : la Part du département (section 4) et le croisement (section 7) comparent les lignes de prestataire à toutes les lignes de la table. Leurs deux termes sont restreints par les **mêmes** filtres : période, pôle et regroupements.
@@ -106,6 +106,7 @@ Les tuiles suivent cet ordre et ne sont pas cliquables :
   - à l'état initial, par JH décroissant ;
   - les en-têtes Prestataire, Pôle OGUR, Nombre de projets et JH sont triables. CDV / rattachement principal ne l'est pas ;
   - un premier clic trie Prestataire et Pôle OGUR par ordre croissant, Nombre de projets et JH par ordre décroissant ; un nouveau clic sur le même en-tête inverse l'ordre ;
+  - Prestataire et Pôle OGUR se comparent comme du texte en français, sans casse ni accents, les nombres comme des nombres (`A.5.2.1` avant `A.5.10.0`) ; à valeur égale, les lignes sont rangées par nom affiché, puis par `id_collaborateur` ;
   - le tri est conservé à travers les changements de filtre.
 - **Lignes** : aucune ligne ne se déplie.
 - **Contrôle de cohérence visible** : quand la somme des JH des lignes diffère de plus de 0,01 JH de la tuile Total JH, le tableau affiche en tête « Écart de cohérence : somme des lignes (X JH) ≠ total (Y JH). ».
@@ -161,8 +162,8 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 - **CA-3** (M-15) : Le bloc de données de la page publique n'a ni la colonne `est_prestataire`, ni aucune clé ni colonne qu'il n'avait avant cette spec ; le test fige cette liste.
 
 ### Filtres
-- **CA-4** : Sur les tables de [SPEC-0004](0004-vue-departement.md) CA-1 et CA-3, les filtres Période et Pôle OGUR de la Vue Prestataire proposent les mêmes options, dans le même ordre, que ceux de la Vue Département. Le filtre Regroupements vaut « Tous » à l'ouverture.
-- **CA-5** : Avec « Septembre 2026 », le pôle `A.5.2.1` et « CDV (1-9) » choisis :
+- **CA-4** : Sur les tables de [SPEC-0004](0004-vue-departement.md) CA-1 et CA-3, les filtres Période et Pôle OGUR de la Vue Prestataire proposent les mêmes options, dans le même ordre, que ceux de la Vue Département. Le filtre Regroupements vaut « Tous » à l'ouverture ; ses boutons ont pour textes, dans l'ordre, « Tous », « CDV numérotées », « Hors CDV », sans `1-9`.
+- **CA-5** : Avec « Septembre 2026 », le pôle `A.5.2.1` et « CDV numérotées » choisis :
   - les tuiles, les trois répartitions, le détail par prestataire et le croisement ne portent que sur les lignes de ce mois, de ce pôle et de `cdv` non vide ;
   - l'évolution mensuelle porte sur tous les mois, pour ce pôle et les lignes de `cdv` non vide ;
   - aucune ligne dont `est_prestataire` est faux n'entre dans les tuiles autres que Part du département, ni dans les répartitions, l'évolution ou le détail.
@@ -221,7 +222,7 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 - **CA-21** : Le croisement est trié par part décroissante. Un projet sans JH de prestataire y figure avec « 0,0 » et « 0 % ». Un projet de Total JH nul ou négatif n'y figure pas. À parts égales, le projet de plus grand Total JH vient en premier.
 - **CA-22** : Le projet `P26-210` est saisi sous les Parents de CDV 2 et de CDV 5.
   - Il a une seule ligne, de CDV / rattachement « plusieurs ».
-  - Avec « CDV (1-9) », les lignes d'un projet saisies sous `PIN-1 Instance` n'entrent ni dans son Total JH ni dans ses JH prestataires.
+  - Avec « CDV numérotées », les lignes d'un projet saisies sous `PIN-1 Instance` n'entrent ni dans son Total JH ni dans ses JH prestataires.
   - Une ligne `Activités projets terminés` n'apparaît jamais dans le croisement.
 - **CA-23** : Les cellules Projet et CDV / rattachement d'une ligne du croisement portent leur texte complet en infobulle (attribut `title`).
 
@@ -259,7 +260,7 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 ## Écrans
 | Écran | Changement |
 |---|---|
-| [ECR-007](../ecrans/ECR-007-vue-prestataire.md) — Vue Prestataire | créé |
+| [ECR-007](../ecrans/ECR-007-vue-prestataire.md) — Vue Prestataire | créé ; révision du 2026-11-23 : ECR-007 RN-3 précisée (départage), « CDV (1-9) » CDV 10 comprise ; révision du 2026-11-24 : option renommée « CDV numérotées » |
 | [ECR-006](../ecrans/ECR-006-vue-collaborateur.md) — Vue Collaborateur | modifié : donnée `retour_prestataire` (bouton « ← Retour à la vue Prestataire ») ; ECR-006 RN-6 étendue à l'arrivée depuis la Vue Prestataire ; nouvelle règle ECR-006 RN-8 (retour) |
 | [ECR-001](../ecrans/ECR-001-coquille-du-site.md) — Coquille du site | modifié : la navigation de la page nominative gagne une sixième entrée, « Vue Prestataire », absente de la page publique (donnée `vues`) ; ECR-001 RN-6 étendue au nom d'un prestataire et au bouton de retour |
 
@@ -287,3 +288,9 @@ Les critères de rendu se vérifient sous `node --test` sur les fonctions de pr�
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-24 | Option « CDV (1-9) » renommée « CDV numérotées », décision de l'utilisateur commune aux vues Département, CDV et Prestataire (section 1 ; CA-4 complété, CA-5 et CA-22 reformulés sur le libellé seul). |
+| 2026-11-23 | Révision groupée : comparaison des colonnes texte du détail et départage à valeur égale (nom affiché, puis `id_collaborateur`) précisés ; option « CDV (1-9) » : CDV 10 comprise, intitulé à corriger ; liste `adr` du front matter sur une ligne. Aucun critère reformulé. |

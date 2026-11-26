@@ -220,7 +220,7 @@ Les règles de portée de cette section sont actées par [ADR-0004](../decisions
 - **CA-9** (M-18) : La page nominative contient, dans l'en-tête de la coquille, le bandeau « NOMINATIF — usage interne », et son titre se termine par `(nominatif)` ; la page publique ne contient pas le mot `NOMINATIF` et son titre se termine par `(public)`.
 
 ### Traçabilité (M-19)
-- **CA-10** (M-19) : Avec une horloge fixée au 13/11/2026 à 14:05, chaque page contient la date de génération `13/11/2026 à 14:05`, la période couverte (premier et dernier `annee_mois` de la table) et, pour les trois sources et la table des bascules, les empreintes SHA-256 du rapport.
+- **CA-10** (M-19) : Avec une horloge fixée au 13/11/2026 à 14:05, chaque page contient la date de génération `13/11/2026 à 14:05`, la période couverte et, pour les trois sources et la table des bascules, les empreintes SHA-256 du rapport. La période est, dans la page nominative, le premier et le dernier `annee_mois` de la table ; dans la page publique, le premier et le dernier **mois publiés** (sur un jeu dont tous les mois sont publiés, les mêmes bornes ; le cas d'un mois non publié en borne est vérifié par CA-76).
 - **CA-11** : Seule la page nominative contient le nom des fichiers sources retenus, y compris le `fichier_source` de la liste planif ; la page publique n'en contient aucun.
 - **CA-12** : Deux générations sur les mêmes sources, la même table des bascules et la même horloge produisent, pour chaque version, deux fichiers identiques octet pour octet.
 
@@ -259,7 +259,7 @@ Les règles de portée de cette section sont actées par [ADR-0004](../decisions
 - **CA-36** : Sous `node --test`, le moteur retrouve chaque agrégat du fichier de référence, à 0,005 JH près pour les sommes et exactement pour les comptes de valeurs distinctes.
 
 ### Coquille et charte
-- **CA-37** : La navigation de chaque page ne contient que les vues livrées, sans entrée désactivée ; la page publique ne contient aucun élément, texte ni code de rendu propre aux vues Collaborateur et Prestataire.
+- **CA-37** : La navigation de chaque page ne contient que les vues livrées, sans entrée désactivée ni mention « à venir » ; dans la page publique, ni le HTML hors scripts ni le bloc de données ne contiennent d'élément ou de texte propre aux vues Collaborateur et Prestataire (« Vue Collaborateur », « Vue Prestataire »). Le code d'affichage de ces vues, commun aux deux pages ([ADR-0003](../decisions/0003-livrable-fichier-html-unique.md)), est présent dans la page publique mais jamais exécuté ; comme tout le code du site, il fait partie des zones où le scan ne cherche que les noms complets et les identifiants (section 7 : code intégré — bibliothèques et code du site —, bloc `<style>`, contenu de la politique de sécurité de contenu au format attendu, empreintes `sha256` des métadonnées).
 - **CA-38** : La feuille de style définit les 16 couleurs de marque avec les valeurs de la section 10, et ces valeurs sont les mêmes en thème clair et en thème sombre ; hors des définitions de ces 16 variables, des tons neutres de chaque thème, des deux couleurs de texte sur fond de marque et de la palette CDV, la feuille ne contient aucune couleur littérale (hexadécimale, `rgb(`, `hsl(`).
 - **CA-39** : La fonction de format rend `1234.56` → `1 234,6` (JH), `1234` → `1 234` (entier), une part de 37,4 sur 100 → `37 %`, une part sur un total nul → `0 %`, avec le séparateur de milliers de la locale `fr-FR`.
 - **CA-40** : La fonction de libellé de mois rend `2026-09` → `Septembre 2026` et `2027-01` → `Janvier 2027`.
@@ -396,3 +396,8 @@ Les règles de portée de cette section sont actées par [ADR-0004](../decisions
 
 ## Questions ouvertes
 Aucune.
+
+## Historique des révisions
+| Date | Changement |
+|---|---|
+| 2026-11-23 | Révision groupée : CA-10 précise que la période de la page publique est bornée aux mois publiés ; CA-37 reformulé (HTML hors scripts et bloc de données sans élément des vues nominatives, code d'affichage présent mais jamais exécuté, zones où le scan ne cherche que noms complets et identifiants : code intégré, bloc `<style>`, politique de sécurité de contenu au format attendu, empreintes `sha256`) ; liste `adr` du front matter sur une ligne, pour que la colonne ADR de la synthèse soit remplie. |

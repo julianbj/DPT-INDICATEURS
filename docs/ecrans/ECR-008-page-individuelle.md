@@ -14,7 +14,7 @@ statut: actif
 - **Accès** : fichier autonome ouvert par double-clic (`file://`), hors ligne, sans authentification. Il est destiné à son seul titulaire. Sa protection repose sur la remise par l'analyste, sur le nom du titulaire dans le nom du fichier, dans le titre et dans le bandeau, et sur son contenu : rien sur un tiers au-delà de la page publique. Il n'y a pas d'état « accès refusé » : quiconque ouvre le fichier voit tout ce qu'il contient.
 - **États** :
   - **chargement**, **données illisibles** (bloc absent, illisible, ou erreur à la construction ou au premier rendu d'une vue), **JavaScript désactivé** : mêmes messages et même comportement que la coquille du site ([ECR-001](ECR-001-coquille-du-site.md) RN-3 à ECR-001 RN-5) ;
-  - **équipe non diffusée** : le pôle du titulaire n'est publié aucun mois. « Mon équipe » n'affiche que le message « Les indicateurs de l'équipe ne sont pas diffusés : elle compte moins de 3 collaborateurs. » ;
+  - **équipe non diffusée** : le code du pôle du titulaire (métadonnées) est vide, vaut `Autres pôles`, ou ne porte aucune ligne de la table publique embarquée (pôle publié aucun mois). Cette décision est prise dans le navigateur, par une égalité et un comptage (SRV-011). « Mon équipe » n'affiche que le message « Les indicateurs de l’équipe ne sont pas diffusés : elle compte moins de 3 collaborateurs. » (apostrophe typographique U+2019) ;
   - **sélection vide** : chaque vue suit l'état vide de la vue qu'elle réutilise.
 
 La page n'a pas de saisie. Les données affichées sont calculées par SRV-011 (moteur d'agrégation), sur le bloc de version `individuel` composé par SRV-018, encodé par SRV-007, assemblé par SRV-008 et décodé par SRV-012.
@@ -58,3 +58,5 @@ Tous les départs de cet écran, y compris les erreurs. Il n'y a ni retour, ni a
 | Spec | Changement |
 |---|---|
 | [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) | Création. Décisions du 2026-11-20 intégrées : composition publique complète embarquée, « Mon équipe » filtrée sur le pôle du titulaire ; colonnes d'affichage de « Mes indicateurs » calculées sur les seules lignes du titulaire ; nom échappé dans le titre ; fichier suffixé `_PERSONNEL` |
+| [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) | Révision du 2026-11-23 (alignement sur l'implémentation) : état « équipe non diffusée » décrit tel qu'implémenté (code du pôle vide, `Autres pôles` ou sans ligne publique, décidé dans le navigateur) |
+| [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) | Révision du 2026-11-24 : texte du message « équipe non diffusée » aligné sur le code (apostrophe typographique dans « l’équipe », [SPEC-0012](../specs/0012-export-individuel-par-collaborateur.md) CA-26) |

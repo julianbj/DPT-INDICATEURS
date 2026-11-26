@@ -26,7 +26,7 @@ Les données affichées sont calculées par SRV-011 (moteur d'agrégation) sur l
 |---|---|---|---|---|---|---|
 | `periode` | Période | mêmes options que la Vue Département ([ECR-002](ECR-002-vue-departement.md)) ; choix unique | oui | choix | valeurs : `annee_mois` distincts (SRV-011) ; reçu par SRV-011 (filtre) | — |
 | `pole` | Pôle OGUR | mêmes options que la Vue Département, version nominative | oui | choix | valeurs : `pole` distincts non vides (SRV-011) ; reçu par SRV-011 (filtre) | — |
-| `perimetre_regroupements` | Regroupements | boutons : Tous, CDV (1-9), Hors CDV ; s'applique à tous les éléments | oui | choix | reçu par SRV-011 (filtre sur `cdv` vide ou non) | — |
+| `perimetre_regroupements` | Regroupements | boutons : Tous, CDV numérotées, Hors CDV ; s'applique à tous les éléments ; « CDV numérotées » retient toute ligne de `cdv` non vide, CDV 10 et au-delà comprises ([SPEC-0009](../specs/0009-vue-prestataire.md) CA-4) | oui | choix | reçu par SRV-011 (filtre sur `cdv` vide ou non) | — |
 | `indication_periode` | — | « Chiffres cumulés sur les N mois disponibles. » ou « Chiffres du mois sélectionné uniquement (l'évolution mensuelle reste sur toute la période). » | oui | affichage | nombre de mois : SRV-011 | — |
 | `nb_prestataires` | Prestataires distincts | entier | — | affichage | compte des `id_collaborateur` distincts des lignes de prestataire | — |
 | `total_jh` | Total JH | JH, une décimale | — | affichage | somme sur les lignes de prestataire | — |
@@ -58,7 +58,7 @@ Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans 
 |---|---|---|---|
 | **RN-1** | Changement de période ou de pôle | — | reste sur la vue ; tuiles, répartitions, détail, croisement et indication recalculés ; le pôle recalcule aussi l'évolution mensuelle, que la période ne change pas ; le tri du détail est conservé |
 | **RN-2** | Changement de périmètre de regroupements | — | reste sur la vue ; tous les éléments sont recalculés, l'évolution mensuelle comprise ; le tri du détail est conservé |
-| **RN-3** | Clic sur un en-tête triable du détail | — | reste sur la vue ; tri par cette colonne (premier clic croissant pour Prestataire et Pôle OGUR, décroissant pour Nombre de projets et JH), ordre inversé à chaque nouveau clic |
+| **RN-3** | Clic sur un en-tête triable du détail | — | reste sur la vue ; tri par cette colonne (premier clic croissant pour Prestataire et Pôle OGUR, décroissant pour Nombre de projets et JH), ordre inversé à chaque nouveau clic ; à valeur égale, rangement par nom affiché puis par `id_collaborateur` |
 | **RN-4** | Clic sur le nom d'un prestataire | — | Vue Collaborateur ([ECR-006](ECR-006-vue-collaborateur.md) RN-6), qui devient la vue active : le prestataire (`id_collaborateur`) y est choisi, avec la période de la Vue Prestataire ; le bouton « ← Retour à la vue Prestataire » y est affiché ; la Vue Prestataire garde ses filtres et son tri |
 | **RN-5** | Clic sur une entrée de légende | — | reste sur la vue ; la série ou la part correspondante est masquée ou réaffichée dans ce graphique ; tuiles et tableaux inchangés |
 
@@ -68,3 +68,5 @@ Aucun : la vue ne comporte que des listes et des boutons de choix fermés, sans 
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Création |
 | [SPEC-0009](../specs/0009-vue-prestataire.md) | Décisions de l'utilisateur intégrées (2026-11-17) : libellés confirmés ; nom affiché tel quel ; code présent mais jamais exécuté dans la page publique |
 | [SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Boutons « Télécharger » et « Copier » sur les quatre graphiques, « Exporter en Excel » sur le détail par prestataire (le croisement n'en a pas) ; issues communes [ECR-001](ECR-001-coquille-du-site.md) RN-7 à ECR-001 RN-11 |
+| [SPEC-0009](../specs/0009-vue-prestataire.md) | Révision du 2026-11-23 (alignement sur l'implémentation) : RN-3 précisée (départage à valeur égale) ; « CDV (1-9) » : CDV 10 comprise, intitulé à corriger ; aucun nom de personne dans le nom des fichiers exportés de la vue ([SPEC-0010](../specs/0010-exports-image-et-excel-dans-le-navigateur.md) CA-46) |
+| [SPEC-0009](../specs/0009-vue-prestataire.md) | Révision du 2026-11-24 : option « CDV (1-9) » renommée « CDV numérotées » (donnée `perimetre_regroupements`, [SPEC-0009](../specs/0009-vue-prestataire.md) CA-4) |
