@@ -29,12 +29,6 @@ testpaths = ["tests"]
 strict = true
 files = ["src", "tests"]
 
-# Ancien outil, conservé comme référence le temps de la refonte (docs/audit_reprise.md) : hors contrôle
-# de types, à supprimer avec lui. (overrides plutôt qu'exclude : la tâche `mise run types` surcharge --exclude.)
-[[tool.mypy.overrides]]
-module = ["export_data", "verif_indicateurs", "extract_pptx_notes", "build_individual_export_assets"]
-ignore_errors = true
-
 # python-pptx 1.0.2 n'annote qu'une partie de son API (`RGBColor.from_string`, `TextFrame.add_paragraph`,
 # `FillFormat.solid`, `CategoryChartData.add_series`, `SlideShapes.add_slide`…) : ses appels non annotés et
 # les valeurs `Any` qu'ils rendent sont admis dans le seul module qui compose la présentation (SPEC-0011,
