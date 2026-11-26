@@ -1,8 +1,9 @@
-"""SPEC-0001, révisions du 2026-11-23 et du 2026-11-24 : bornes de lecture (M-4), masquage des en-têtes et
-des noms de fichiers (M-3), conservation des exports et messages neutres (CA-62 à CA-68).
+"""SPEC-0001, révisions du 2026-11-23, du 2026-11-24 et du 2026-11-26 : bornes de lecture (M-4), masquage des
+en-têtes et des noms de fichiers (M-3), conservation des exports et messages neutres (CA-62 à CA-68).
 
 Le fichier de plus de 200 Mo de CA-63 est un fichier creux (`truncate`) : sa taille apparente dépasse la
-borne sans qu'aucun bloc de données ne soit écrit sur le disque.
+borne sans qu'aucun bloc de données ne soit écrit sur le disque. Les ouvertures sont relevées par le double
+de `tests/doubles_systeme.py` (révision du 2026-11-26). CA-69 et CA-70 : `test_spec_0001_erreurs_systeme.py`.
 """
 
 import dataclasses
@@ -13,6 +14,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from doubles_systeme import espionner_ouvertures
 from fabriques import (
     COLONNES_BUDGET,
     COLONNES_EXPORT,
@@ -133,8 +135,22 @@ def test_feuille_sous_la_borne_de_cellules_acceptee(chemins: Chemins) -> None:
 
 # SPEC-0001 CA-63
 @pytest.mark.parametrize("source", ["charges", "planif", "budget"])
-def test_fichier_de_plus_de_200_mo_non_lu(chemins: Chemins, source: str) -> None:
-    _fichier_creux(_fichier(chemins, source), 200_000_001)
+def test_fichier_de_plus_de_200_mo_ni_ouvert_ni_lu(
+    chemins: Chemins, source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Révision du 2026-11-26 : la taille est contrôlée par `stat` avant toute ouverture ; un double qui
+    # enregistre les ouvertures (`open`, `io.open`, donc `Path.open`, `Path.read_bytes` et `zipfile`, et
+    # `os.open`) n'en relève aucune sur le fichier trop gros.
+    cible = _fichier(chemins, source)
+    # Témoin : à taille admise, le double relève bien l'ouverture du fichier retenu (sinon l'absence
+    # d'ouverture plus bas ne prouverait rien).
+    with monkeypatch.context() as temoin:
+        journal_temoin = espionner_ouvertures(temoin)
+        produire(chemins)
+    assert journal_temoin.a_ouvert(cible), journal_temoin.ouvertures
+
+    _fichier_creux(cible, 200_000_001)
+    journal = espionner_ouvertures(monkeypatch)
 
     execution = lancer(chemins)
 
@@ -143,7 +159,8 @@ def test_fichier_de_plus_de_200_mo_non_lu(chemins: Chemins, source: str) -> None
         f"{ROLES[source]} : taille supérieure au maximum de 200 Mo ; fichier non lu."
     )
     assert attendu in execution.erreur, execution.erreur
-    assert _fichier(chemins, source).name not in execution.tout
+    assert not journal.a_ouvert(cible), "fichier de plus de 200 Mo ouvert"
+    assert cible.name not in execution.tout
     assert sans_trace_python(execution.tout)
     assert sans_page_ecrite(chemins)
 

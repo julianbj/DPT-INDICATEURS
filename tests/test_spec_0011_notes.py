@@ -1,4 +1,8 @@
-"""SPEC-0011 : notes d'analyse automatiques (CA-26 à CA-35).
+"""SPEC-0011 : notes d'analyse automatiques (CA-26 à CA-35, CA-57 et CA-58).
+
+Révision du 2026-11-26 : le test de CA-31 « premier mois de l'année sans comparaison » (mention attendue pour
+M = 2026-01 alors que 2025-12 est publié) contredit la spec révisée ; il est remplacé par les tests de CA-58.
+Le test de janvier comparé à décembre relève désormais de CA-57.
 
 Notes lues dans l'espace réservé `body` de la diapositive de notes (aides : `tests/fabriques_presentation.py`).
 Note CDV = diapositive 2, Activités = 3, Projets = 4, OBC = 5. Les jeux sont construits pour que les
@@ -328,32 +332,150 @@ def test_pas_de_comparaison_sans_mois_precedent_publie_non_nul(
     assert "+12,4 JH" not in notes, notes
 
 
-# SPEC-0011 CA-31
-def test_premier_mois_de_l_annee_sans_comparaison(tmp_path: Path) -> None:
-    # 2025-12 est publié mais n'appartient pas à l'année de M = 2026-01.
-    produite = produire_presentation(
-        tmp_path,
-        jeu_ppt(_jeu_volume([("2025-12", 80.0), ("2026-01", 90.0)])),
-        mois="2026-01",
-    )
-    assert (
-        "premier mois de la période disponible, pas de comparaison possible avec un mois antérieur"
-        in _note(produite, 2)
-    ), _note(produite, 2)
+MENTION_PREMIER_MOIS = "premier mois de la période disponible, pas de comparaison possible avec un mois antérieur"
+DEBUT_MENTION = "premier mois de la période disponible"
 
 
-# SPEC-0011 CA-31
-def test_janvier_compare_a_decembre_de_l_annee_precedente(tmp_path: Path) -> None:
-    # Révision du 2026-11-23 : pour M = janvier, le mois précédent est décembre de l'année précédente ; publié
-    # et non nul (80,0 JH), il donne une comparaison « vs le mois précédent » : 90,0 − 80,0 = +10,0 JH.
+def _jeu_janvier_apres_decembre() -> list[dict[str, Cellule]]:
+    """2025-12 : 80,0 JH sur le seul projet P26-501 (CDV 1) ; 2026-01 : 100,0 JH, dont 25,0 sur P26-502.
+
+    Les deux mois sont publiés (trois collaborateurs). Écart du total (département = CDV) : +20,0 JH (+25 %) ;
+    projets actifs : 1 en décembre, 2 en janvier, soit +1.
+    """
+    a, b, c = EQUIPE
+
+    def projet(qui: Personne, mois: str, code: str, jh: float) -> dict[str, Cellule]:
+        libelle = "Projet Pe" if code == "P26-501" else "Projet Qu"
+        return ligne(
+            qui,
+            mois,
+            parent="1 - Urbanisme",
+            activite=f"{code} {libelle}",
+            objet=code,
+            interne=jh,
+        )
+
+    return [
+        projet(a, "2025-12", "P26-501", 30.0),
+        projet(b, "2025-12", "P26-501", 25.0),
+        projet(c, "2025-12", "P26-501", 25.0),
+        projet(a, "2026-01", "P26-501", 50.0),
+        projet(b, "2026-01", "P26-501", 25.0),
+        projet(c, "2026-01", "P26-502", 25.0),
+    ]
+
+
+def _paragraphes_vs_precedent(produite: Produite, numero: int) -> list[str]:
+    return [
+        normaliser(p)
+        for p in _paragraphes(produite, numero)
+        if "vs le mois précédent" in normaliser(p)
+    ]
+
+
+# SPEC-0011 CA-57
+@pytest.mark.parametrize("cumul", [False, True], ids=["isole", "cumul"])
+def test_janvier_compare_a_decembre_de_l_annee_precedente(
+    tmp_path: Path, cumul: bool
+) -> None:
+    # Révision du 2026-11-26 : pour M = janvier, la comparaison au mois précédent (décembre de l'année
+    # précédente, publié et non nul) s'écrit même si aucun mois publié ne précède M dans son année, et la
+    # mention « premier mois… » n'est pas écrite. Remplace le test de CA-31 du même nom (révision du 2026-11-23).
+    produite = produire_presentation(
+        tmp_path, jeu_ppt(_jeu_janvier_apres_decembre()), mois="2026-01", cumul=cumul
+    )
+
+    ecarts: list[str] = []
+    # Note CDV (« Total des CDV ») et note Activités (« Total du département ») : +20,0 JH (+25 %) vs 2025-12.
+    for numero in (2, 3):
+        cites = _paragraphes_vs_precedent(produite, numero)
+        if not any("+20,0 JH (+25 %)" in p for p in cites):
+            ecarts.append(
+                f"{NOTES[numero]} : pas de +20,0 JH (+25 %) vs le mois précédent"
+            )
+    # Note Projets : projets actifs face au mois précédent, écart en nombre entier (1 → 2).
+    cites = _paragraphes_vs_precedent(produite, 4)
+    if not any(re.search(r"\+1(?![\d,])", p) for p in cites):
+        ecarts.append("Projets : pas d'écart +1 projet actif vs le mois précédent")
+    for numero in (2, 3, 4):
+        if DEBUT_MENTION in normaliser(_note(produite, numero)):
+            ecarts.append(f"{NOTES[numero]} : mention « premier mois… » présente")
+
+    assert ecarts == [], (ecarts, [_note(produite, n) for n in (2, 3, 4)])
+
+
+def _mention(produite: Produite) -> bool:
+    return DEBUT_MENTION in normaliser(_note(produite, 2))
+
+
+# SPEC-0011 CA-58
+@pytest.mark.parametrize(
+    "precedent",
+    ["aucun_mois_anterieur", "decembre_non_publie"],
+)
+def test_mention_premier_mois_quand_aucun_mois_publie_anterieur(
+    tmp_path: Path, precedent: str
+) -> None:
+    # 2026-01 est le premier mois publié de la table ; un 2025-12 non publié (deux collaborateurs) ne change rien.
+    saisies = _jeu_volume([("2026-01", 90.0), ("2026-02", 95.0)])
+    if precedent == "decembre_non_publie":
+        saisies += _non_publie("2025-12")
+    produite = produire_presentation(tmp_path, jeu_ppt(saisies), mois="2026-01")
+
+    assert MENTION_PREMIER_MOIS in normaliser(_note(produite, 2)), _note(produite, 2)
+
+
+# SPEC-0011 CA-58
+def test_pas_de_mention_quand_decembre_est_publie(tmp_path: Path) -> None:
+    produite = produire_presentation(
+        tmp_path, jeu_ppt(_jeu_janvier_apres_decembre()), mois="2026-01"
+    )
+
+    assert not _mention(produite), _note(produite, 2)
+
+
+# SPEC-0011 CA-58
+def test_pas_de_mention_quand_decembre_est_publie_avec_cdv_a_zero(
+    tmp_path: Path,
+) -> None:
+    # 2025-12 est publié (trois collaborateurs) mais sans aucune saisie de CDV : total des CDV = 0.
+    a, b, c = EQUIPE
+    decembre = [ligne(qui, "2025-12", interne=10.0) for qui in (a, b, c)]
     produite = produire_presentation(
         tmp_path,
-        jeu_ppt(_jeu_volume([("2025-12", 80.0), ("2026-01", 90.0)])),
+        jeu_ppt(decembre + _jeu_volume([("2026-01", 90.0)])),
         mois="2026-01",
     )
-    notes = normaliser(_toutes_les_notes(produite))
-    assert "vs le mois précédent" in notes, notes
-    assert "+10,0 JH" in notes, notes
+
+    assert not _mention(produite), _note(produite, 2)
+
+
+# SPEC-0011 CA-58
+def test_pas_de_mention_quand_le_mois_precedent_n_est_pas_publie(
+    tmp_path: Path,
+) -> None:
+    # M = 2026-03 : 2026-01 publié, 2026-02 non publié.
+    saisies = _jeu_volume([("2026-01", 80.0), ("2026-03", 90.0)]) + _non_publie(
+        "2026-02"
+    )
+    produite = produire_presentation(tmp_path, jeu_ppt(saisies), mois="2026-03")
+
+    assert not _mention(produite), _note(produite, 2)
+
+
+# SPEC-0011 CA-58
+def test_silence_quand_decembre_non_publie_et_novembre_publie(tmp_path: Path) -> None:
+    # M = 2026-01 : 2025-12 non publié, 2025-11 publié. Aucune comparaison possible (mois précédent non publié,
+    # aucun mois publié antérieur dans l'année de M), et pas de mention : silence voulu (décision du 2026-11-26).
+    saisies = _jeu_volume([("2025-11", 80.0), ("2026-01", 90.0)]) + _non_publie(
+        "2025-12"
+    )
+    produite = produire_presentation(tmp_path, jeu_ppt(saisies), mois="2026-01")
+    note = normaliser(_note(produite, 2))
+
+    assert DEBUT_MENTION not in note, note
+    assert "vs le mois précédent" not in note, note
+    assert "vs moyenne" not in note, note
 
 
 # SPEC-0011 CA-48

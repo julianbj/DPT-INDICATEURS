@@ -9,6 +9,8 @@ Perspective temporelle, toujours sur le mois `M` seul :
 - mois précédent : le mois calendaire qui précède `M` (décembre de l'année précédente en janvier), s'il est
   publié et non nul ;
 - moyenne : celle des mois publiés de l'année de `M` strictement antérieurs à `M`, si elle n'est pas nulle ;
+- mention « premier mois… » : seulement si aucun mois publié de la table n'est antérieur à `M` ; sinon, faute
+  de comparaison possible, silence (CA-58) ;
 - mouvement notable : écart d'au moins ±20 % du mois seul à la moyenne.
 """
 
@@ -118,7 +120,7 @@ def _comparaisons(
     reference = _valeur_precedente(periode, valeurs) if precedent else None
     if reference is not None:
         textes.append(f"{format_ecart(valeur, reference)} vs le mois précédent")
-    if not periode.anterieurs:
+    if periode.premier_publie:
         textes.append(PREMIER_MOIS)
     elif (moyenne := _moyenne(periode, valeurs)) is not None:
         textes.append(f"{format_ecart(valeur, moyenne)} vs moyenne des mois précédents")
@@ -343,7 +345,7 @@ def note_projets(
         dynamique.append(
             f"projets actifs {_ecart_entier(actifs, actifs_precedent)} vs le mois précédent"
         )
-    if not periode.anterieurs:
+    if periode.premier_publie:
         dynamique.append(f"consommé : {PREMIER_MOIS}")
     elif (moyenne := _moyenne(periode, consomme_mois)) is not None:
         valeur = consomme_mois.get(periode.mois, 0.0)

@@ -51,14 +51,12 @@ def _milliers(entier: int) -> str:
     return f"{entier:,}".replace(",", " ")
 
 
-def controler_archive(contenu: bytes, fichier: str) -> None:
+def controler_archive(contenu: bytes) -> None:
     """Examine l'archive sans la décompresser : taille décompressée totale et taux de compression.
 
     `contenu` est exactement ce qui sera ensuite ouvert par `ouvrir` (une seule lecture du fichier,
     menaces M-4 et M-7). Lève ClasseurRefuse si ce n'est pas une archive lisible ou si un seuil est
-    dépassé. `fichier` est le nom du fichier retenu : il n'est jamais cité, le message étant neutre
-    (SPEC-0001 CA-50, CA-51) ; il reste dans la signature pour les doubles de test qui reconnaissent la
-    source examinée (test_robustesse_lecture, M-7).
+    dépassé. Message neutre, sans nom de fichier (SPEC-0001 CA-50, CA-51).
     """
     try:
         with zipfile.ZipFile(io.BytesIO(contenu)) as archive:

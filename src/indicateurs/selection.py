@@ -57,10 +57,17 @@ def lire_octets(chemin: Path, role: str) -> bytes:
         f"{role} : taille supérieure au maximum de "
         f"{TAILLE_FICHIER_MAX // 1_000_000} Mo ; fichier non lu."
     )
-    if chemin.stat().st_size > TAILLE_FICHIER_MAX:
-        raise trop_gros
-    with chemin.open("rb") as flux:
-        contenu = flux.read(TAILLE_FICHIER_MAX + 1)
+    try:
+        if chemin.stat().st_size > TAILLE_FICHIER_MAX:
+            raise trop_gros
+        with chemin.open("rb") as flux:
+            contenu = flux.read(TAILLE_FICHIER_MAX + 1)
+    except OSError as exc:
+        # SPEC-0001 CA-69 (M-3) : ni le texte de l'OSError, ni son `filename`, ni son type.
+        raise ErreurBloquante(
+            f"{role} : accès impossible au fichier retenu ; vérifier qu'il n'est pas "
+            "ouvert dans un autre programme (Excel) ou déplacé."
+        ) from exc
     if len(contenu) > TAILLE_FICHIER_MAX:
         raise trop_gros
     return contenu
@@ -77,7 +84,7 @@ def date_modification(mtime: float, role: str) -> datetime:
         ) from exc
 
 
-def _candidats(dossier: Path) -> list[tuple[float, Path]]:
+def _candidats(dossier: Path, role: str) -> list[tuple[float, Path]]:
     candidats: list[tuple[float, Path]] = []
     for chemin in dossier.iterdir():
         if (
@@ -85,7 +92,15 @@ def _candidats(dossier: Path) -> list[tuple[float, Path]]:
             and not chemin.name.startswith("~$")
             and chemin.is_file()
         ):
-            candidats.append((chemin.stat().st_mtime, chemin))
+            try:
+                mtime = chemin.stat().st_mtime
+            except OSError as exc:
+                # SPEC-0001 CA-69 (M-3) : ni le nom du fichier examiné, ni le texte ou le type de l'OSError.
+                raise ErreurBloquante(
+                    f"{role} : accès impossible à un fichier du dossier ; vérifier qu'aucun "
+                    "n'est ouvert dans un autre programme (Excel)."
+                ) from exc
+            candidats.append((mtime, chemin))
     return candidats
 
 
@@ -99,7 +114,7 @@ def selectionner_dossier(
     """
     if not dossier.is_dir():
         raise ErreurBloquante(f"Dossier source absent : {dossier.name} ({dossier}).")
-    candidats = _candidats(dossier)
+    candidats = _candidats(dossier, role)
     if not candidats:
         raise ErreurBloquante(
             f"Aucun fichier .xlsx exploitable dans le dossier {dossier.name} ({dossier})."

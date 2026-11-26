@@ -542,8 +542,10 @@ def main(
         )
         return 1
     except OSError as exc:
-        # Lecture d'une entrée (sources, site, liste d'exceptions, bascules) : aucun de ces chemins n'est
-        # nominatif, il est cité comme dans les autres commandes ; message sans trace d'exécution (CA-54).
+        # Lecture d'une entrée au nom fixé par l'outil (site, liste d'exceptions, bascules, dossier source) :
+        # ce chemin n'est pas nominatif, il est cité comme dans les autres commandes ; message sans trace
+        # d'exécution (CA-54). Une `OSError` sur un fichier source n'arrive jamais ici : elle reçoit le message
+        # neutre de `selection.py` (SPEC-0001 CA-69), qui ne cite pas le fichier.
         erreur.write(
             f"Erreur : accès impossible à {visible(str(exc.filename or 'un fichier'))} "
             f"({type(exc).__name__}). {AUCUN_EXPORT}\n"

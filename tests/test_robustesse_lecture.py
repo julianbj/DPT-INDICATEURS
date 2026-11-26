@@ -322,12 +322,14 @@ def test_fichier_remplace_apres_selection_sans_effet(
     attendues = {s.name: hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}
     remplaces: list[str] = []
 
-    def controler_puis_remplacer(contenu: bytes, fichier: str) -> None:
-        controler_archive(contenu, fichier)
+    def controler_puis_remplacer(contenu: bytes) -> None:
+        controler_archive(contenu)
+        # La source examinée est reconnue à l'empreinte des octets lus (les trois sources diffèrent).
+        lue = hashlib.sha256(contenu).hexdigest()
         for source in sources:
-            if source.name == fichier:
+            if attendues[source.name] == lue:
                 source.write_bytes(b"PK\x03\x04 remplace apres selection")
-                remplaces.append(fichier)
+                remplaces.append(source.name)
 
     monkeypatch.setattr(generation, "controler_archive", controler_puis_remplacer)
 

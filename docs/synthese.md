@@ -8,8 +8,8 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Domaine | Specs | Écrans | Services | Testés |
 |---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 10 | 8 | 15 | 550/550 |
-| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 93/93 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 10 | 8 | 15 | 552/552 |
+| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 95/95 |
 
 ## Spécifications
 
@@ -25,9 +25,9 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0008](specs/0008-vue-collaborateur.md) | Vue Collaborateur | validée | — | 30 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | 30/30 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0009](specs/0009-vue-prestataire.md) | Vue Prestataire | validée | — | 32 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 32/32 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0010](specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Exports image et Excel dans le navigateur | validée | — | 52 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-003](ecrans/ECR-003-vue-cdv.md), [ECR-004](ecrans/ECR-004-vue-projet.md), [ECR-005](ecrans/ECR-005-vue-obc.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 52/52 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 56 | — | 56/56 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 58 | — | 58/58 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0012](specs/0012-export-individuel-par-collaborateur.md) | Export individuel par collaborateur | validée | — | 57 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md), [ECR-008](ecrans/ECR-008-page-individuelle.md) | 57/57 |
-| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 68 | — | 68/68 |
+| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 70 | — | 70/70 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0002](specs/0002-indicateurs-independants-des-filtres.md) | Indicateurs indépendants des filtres | validée | — | 25 | — | 25/25 |
 
 ## Écrans

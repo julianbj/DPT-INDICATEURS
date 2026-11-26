@@ -200,6 +200,11 @@ class Periode:
         )
 
     @property
+    def premier_publie(self) -> bool:
+        """Aucun mois publié de la table, toutes années confondues, n'est antérieur à `M` (SPEC-0011 CA-58)."""
+        return not any(m < self.mois for m in self.mois_publies)
+
+    @property
     def precedent_publie(self) -> str | None:
         """Le mois calendaire qui précède `M`, s'il est publié (décembre de l'année précédente en janvier)."""
         precedent = mois_precedent(self.mois)

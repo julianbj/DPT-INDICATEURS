@@ -58,7 +58,7 @@ def generer(
     lues = selectionner(racine, maintenant, signaler)
     for cle, lue in lues.items():
         with _neutre(cle):
-            controler_archive(lue.contenu, lue.retenue.chemin.name)
+            controler_archive(lue.contenu)
     sources = {cle: lue.retenue for cle, lue in lues.items()}
     table_bascules = lire_bascules(bascules)
 
