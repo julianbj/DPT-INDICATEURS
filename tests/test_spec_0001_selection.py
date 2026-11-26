@@ -4,6 +4,7 @@ import hashlib
 import shutil
 from pathlib import Path
 
+import pytest
 from fabriques import (
     MTIME_CHARGES,
     NOM_BUDGET,
@@ -82,18 +83,32 @@ def test_dossier_sans_xlsx_exploitable_arrete_la_commande(chemins: Chemins) -> N
 
 
 # SPEC-0001 CA-5
+# Révision du 2026-11-24 (messages neutres) : l'avertissement nomme la source par son rôle et ne cite le nom
+# d'aucun des fichiers concernés.
+@pytest.mark.parametrize(
+    ("source", "role"),
+    [
+        ("charges", "fichier de charges"),
+        ("planif", "fichier planif"),
+        ("budget", "fichier budget"),
+    ],
+)
 def test_avertissement_si_un_autre_fichier_a_300_secondes_ou_moins(
-    chemins: Chemins,
+    chemins: Chemins, source: str, role: str
 ) -> None:
-    _copie(chemins.charges, "voisin.xlsx", MTIME_CHARGES - 300)
+    retenu: Path = getattr(chemins, source)
+    _copie(retenu, "voisin.xlsx", retenu.stat().st_mtime - 300)
 
     execution = lancer(chemins)
     resultat = produire(chemins)
 
     assert execution.code == 0
-    assert "voisin.xlsx" in execution.erreur
-    assert NOM_CHARGES in execution.erreur
-    assert resultat.rapport.sources["charges"].chemin.name == NOM_CHARGES
+    assert role in execution.erreur
+    assert "voisin" not in execution.erreur
+    assert retenu.name not in execution.erreur
+    assert retenu.stem not in execution.erreur
+    cle = "budget_obc" if source == "budget" else source
+    assert resultat.rapport.sources[cle].chemin.name == retenu.name
 
 
 # SPEC-0001 CA-5
@@ -103,7 +118,8 @@ def test_aucun_avertissement_a_301_secondes(chemins: Chemins) -> None:
     execution = lancer(chemins)
 
     assert execution.code == 0
-    assert "voisin.xlsx" not in execution.erreur
+    assert "voisin" not in execution.erreur
+    assert "fichier de charges" not in execution.erreur
     assert execution.erreur == ""
 
 
@@ -127,15 +143,30 @@ def test_le_rapport_affiche_nom_et_date_de_chaque_source(chemins: Chemins) -> No
 
 
 # SPEC-0001 CA-54
-def test_date_de_modification_future_avertit_sans_arreter(chemins: Chemins) -> None:
-    # Heure d'exécution fixée : 2026-10-10 12:00 UTC ; le fichier de charges est daté du 2026-10-12.
-    fixer_mtime(chemins.charges, horodatage(2026, 10, 12))
+# Révision du 2026-11-24 (messages neutres) : l'avertissement nomme la source par son rôle, sans citer le
+# nom du fichier.
+@pytest.mark.parametrize(
+    ("source", "role"),
+    [
+        ("charges", "fichier de charges"),
+        ("planif", "fichier planif"),
+        ("budget", "fichier budget"),
+    ],
+)
+def test_date_de_modification_future_avertit_sans_arreter(
+    chemins: Chemins, source: str, role: str
+) -> None:
+    # Heure d'exécution fixée : 2026-10-10 12:00 UTC ; le fichier retenu est daté du 2026-10-12.
+    retenu: Path = getattr(chemins, source)
+    fixer_mtime(retenu, horodatage(2026, 10, 12))
 
     execution = lancer(chemins)
 
     assert execution.code == 0
-    assert NOM_CHARGES in execution.erreur
-    assert hashlib.sha256(chemins.charges.read_bytes()).hexdigest() in execution.sortie
+    assert role in execution.erreur
+    assert retenu.name not in execution.erreur
+    assert retenu.stem not in execution.erreur
+    assert hashlib.sha256(retenu.read_bytes()).hexdigest() in execution.sortie
 
 
 # SPEC-0001 CA-54
@@ -143,4 +174,5 @@ def test_date_de_modification_passee_n_avertit_pas(chemins: Chemins) -> None:
     execution = lancer(chemins)
 
     assert execution.code == 0
+    assert execution.erreur == ""
     assert NOM_CHARGES not in execution.erreur

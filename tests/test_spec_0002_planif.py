@@ -195,7 +195,13 @@ def test_libelle_planif_citant_une_personne_avertit_par_son_seul_wbs(
     assert feuille not in execution.erreur
     assert groupe not in execution.erreur
     assert fuites(execution.tout) == []
+    # Révision du 2026-11-23 : l'avertissement dit que le libellé ou le rattachement « semble citer un
+    # collaborateur », une fois par ligne de la liste « sans aucune saisie » ; la feuille 1.1 (charge non
+    # nulle), hors de la liste, n'est pas examinée, même quand son rattachement cite un collaborateur.
+    assert execution.erreur.count("semble citer un collaborateur") == 1
+    assert "1.1" not in execution.erreur
     assert [ligne.wbs for ligne in lignes] == [wbs]
+    assert lignes[0].libelle == feuille  # la ligne reste dans la liste, libellé intact
 
     # SPEC-0003 : la commande s'arrête sans écrire de page et sans citer le nom en clair.
     commande = lancer(chemins)
@@ -203,6 +209,26 @@ def test_libelle_planif_citant_une_personne_avertit_par_son_seul_wbs(
     assert sans_page_ecrite(chemins)
     assert feuille not in commande.tout and groupe not in commande.tout
     assert fuites(commande.tout) == []
+
+
+# SPEC-0002 CA-21
+def test_feuille_hors_de_la_liste_sans_saisie_n_est_pas_examinee(
+    tmp_path: Path,
+) -> None:
+    # Feuille de charge non nulle : elle n'est pas dans la liste « sans aucune saisie », aucun avertissement.
+    taches = [
+        tache("1", "Programme Alpha", 5),
+        tache("1.1", "Accompagnement Dupont", 3),
+        tache("1.2", "Tâche neutre", 0),
+    ]
+    chemins = _jeu(tmp_path, taches)
+
+    execution = rapport_sans_pages(chemins)
+
+    assert "semble citer un collaborateur" not in execution.erreur
+    assert [
+        ligne.wbs for ligne in produire(chemins).indicateurs.planif_sans_saisie.lignes
+    ] == ["1.2"]
 
 
 # SPEC-0002 CA-23

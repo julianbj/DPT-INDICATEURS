@@ -45,6 +45,30 @@ PHRASE_REMPLACEMENT_PARTIEL = (
     "La page publique a été remplacée, la page nominative non."
 )
 
+_CONCLUSIONS_DES_PAGES = (
+    (" Aucune page n'est écrite, ni publique ni nominative.", ""),
+    (" Aucune page n'est écrite.", ""),
+    (" ; aucune page n'est écrite.", "."),
+)
+"""Fins des messages d'arrêt des pages (SRV-010), et ponctuation qui les remplace devant une autre
+conclusion."""
+
+
+def conclure(message: str, conclusion: str) -> str:
+    """Message d'arrêt d'une autre commande (présentation, exports individuels) repris des pages, terminé par
+    sa propre `conclusion` (SPEC-0011 section 1, SPEC-0012 section 1).
+
+    Le texte est gardé, à la conclusion près : « Aucune page n'est écrite. » est remplacée par `conclusion` ;
+    un message sans conclusion (contrôle des sources, cohérence des indicateurs) est suivi d'une espace et de
+    `conclusion` ; un message qui se termine déjà par `conclusion` est rendu tel quel.
+    """
+    if message.endswith(conclusion):
+        return message
+    for ancienne, ponctuation in _CONCLUSIONS_DES_PAGES:
+        if message.endswith(ancienne):
+            return f"{message[: -len(ancienne)]}{ponctuation} {conclusion}"
+    return f"{message} {conclusion}"
+
 
 @dataclass(frozen=True)
 class Bibliotheque:

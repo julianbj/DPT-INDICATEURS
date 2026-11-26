@@ -152,6 +152,51 @@ test('Vue Département : colonnes « Niveau » et « Ligne parente », puis une 
   });
 });
 
+// SPEC-0010 CA-48
+test('Vue Département, une activité dépliée : aucun en-tête vide ; la bande Collaborateur a exactement ses colonnes et celles des mois', async () => {
+  const { page, v, detail } = departementDeplie();
+  const h3 = entetesEcran(visibles(detail, 'tr[data-entete="3"]')[0]);
+
+  const { classeur } = await exporterExcel(page, v, 'detail');
+  const { entetes, lignes } = tableExportee(classeur, 'nominatif');
+
+  entetes.forEach((e, k) => assert.ok(e !== null && e !== undefined && norm(e) !== '', `colonne ${k + 1} : en-tête non vide`));
+  const debut = entetes.findIndex((e) => norm(e) === 'Collaborateur');
+  assert.ok(debut > 1, 'bande Collaborateur');
+  const bande = entetes.slice(debut).map(norm);
+  assert.deepEqual(bande.slice(0, 6), ['Collaborateur', 'Pôle OGUR', 'Part', 'JH interne', 'JH AT', 'Total JH']);
+  for (const mois of bande.slice(6)) assert.match(mois, /^\p{Lu}\p{Ll}+ \d{4}$/u, `colonne de mois : « ${mois} »`);
+  assert.deepEqual(bande, h3.map(norm), 'mêmes en-têtes que l’écran, sans la colonne sans en-tête');
+  const collaborateurs = lignes.filter((l) => l[0] === 'Collaborateur');
+  assert.ok(collaborateurs.length > 0);
+  for (const l of collaborateurs) {
+    for (let k = 2; k < debut; k++) assert.equal(l[k] ?? null, null, `colonne ${entetes[k]} vide sur une ligne Collaborateur`);
+    assert.ok(l.length <= entetes.length, 'aucune valeur hors des colonnes exportées');
+  }
+});
+
+// SPEC-0010 CA-49
+test('Vue CDV, un bloc déplié : la ligne « Bloc » porte le parent affiché en « Regroupement », ses activités le portent en « Ligne parente »', async () => {
+  const page = monterJeu();
+  const v = allerA(page.document, 'cdv');
+  const entete = ligneEcran(v, 1, D);
+  cliquer(entete);
+  const parentAffiche = D;
+  assert.ok(texteEcran(entete).includes(parentAffiche), 'précondition : l’en-tête du bloc affiche le parent');
+
+  const { classeur } = await exporterExcel(page, v, 'detail');
+  const { entetes, lignes } = tableExportee(classeur, 'nominatif');
+  const colonne = entetes.findIndex((e) => e !== null && norm(e) === 'Regroupement');
+  assert.ok(colonne > 1, 'colonne « Regroupement »');
+
+  const rang = lignes.findIndex((l) => l[0] === 'Bloc' && l[colonne] === parentAffiche);
+  assert.ok(rang >= 0, `ligne Bloc dont la colonne Regroupement vaut « ${parentAffiche} »`);
+  const activites = [];
+  for (let i = rang + 1; i < lignes.length && lignes[i][0] !== 'Bloc'; i++) activites.push(lignes[i]);
+  assert.ok(activites.length > 0, 'activités du bloc déplié');
+  for (const a of activites) assert.equal(a[1], parentAffiche, 'Ligne parente = parent affiché');
+});
+
 // SPEC-0010 CA-14
 test('Vue CDV, un bloc replié et un bloc déplié : une ligne « Bloc » par bloc affiché et les seules activités du bloc déplié', async () => {
   const page = monterJeu();

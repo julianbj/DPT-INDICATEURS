@@ -234,6 +234,15 @@ test('les filtres et le tri de la Vue Prestataire n’altèrent pas les autres v
   assert.equal(contenu(vue), avant, 'filtres et tri retrouvés');
 });
 
+// SPEC-0009 CA-4
+test('boutons Regroupements de la Vue Prestataire : « Tous » (pressé à l’ouverture), « CDV numérotées », « Hors CDV », sans « 1-9 »', () => {
+  const { document } = monterPresta();
+  const boutons = visibles(vuePresta(document), 'button[data-regroupements]');
+  assert.deepEqual(boutons.map((b) => norm(texte(b))), ['Tous', 'CDV numérotées', 'Hors CDV']);
+  assert.deepEqual(boutons.map((b) => b.getAttribute('aria-pressed') === 'true'), [true, false, false]);
+  for (const b of boutons) assert.doesNotMatch(texte(b), /1-9/);
+});
+
 // SPEC-0009 CA-18 (couche DOM) et ECR-007 RN-3
 test('tri du détail : Prestataire croissant puis inversé, Nombre de projets et JH décroissants ; CDV / rattachement principal non triable ; aucune ligne dépliable', () => {
   const { document } = monterPresta();

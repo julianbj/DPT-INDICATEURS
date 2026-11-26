@@ -21,6 +21,7 @@ from fabriques import (
     sans_trace_python,
     tache,
 )
+
 from indicateurs.controles import controler_indicateurs
 from indicateurs.modele import (
     BaseProjection,

@@ -1,6 +1,7 @@
 """Génération : enchaîne SRV-001 à SRV-004 et les contrôles de cohérence (SPEC-0001, SPEC-0002)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -14,11 +15,20 @@ from indicateurs.calculs import (
     lignes_projet,
 )
 from indicateurs.charges import lire_charges, parents_non_classes
-from indicateurs.classeurs import controler_archive
+from indicateurs.classeurs import ClasseurRefuse, au_nom_de, controler_archive
 from indicateurs.controles import controler_indicateurs, controler_table
 from indicateurs.modele import Indicateurs, Rapport, Resultat
 from indicateurs.planif import lire_planif
-from indicateurs.selection import selectionner
+from indicateurs.selection import ROLES, selectionner
+
+
+@contextmanager
+def _neutre(cle: str) -> Iterator[None]:
+    """Préfixe un refus neutre de classeur du rôle de la source `cle` (SPEC-0001 section 7, CA-68)."""
+    try:
+        yield
+    except ClasseurRefuse as refus:
+        raise au_nom_de(ROLES[cle], refus) from refus
 
 
 def generer(
@@ -46,29 +56,36 @@ def generer(
     # Chaque fichier est lu une seule fois : empreinte, contrôle d'archive et lecture du classeur portent
     # sur les mêmes octets (menaces M-4 et M-7).
     lues = selectionner(racine, maintenant, signaler)
-    for lue in lues.values():
-        controler_archive(lue.contenu, lue.retenue.chemin.name)
+    for cle, lue in lues.items():
+        with _neutre(cle):
+            controler_archive(lue.contenu, lue.retenue.chemin.name)
     sources = {cle: lue.retenue for cle, lue in lues.items()}
     table_bascules = lire_bascules(bascules)
 
     charges = lues["charges"]
-    lecture = lire_charges(
-        charges.retenue.chemin.name, charges.contenu, table_bascules.regles, signaler
-    )
+    with _neutre("charges"):
+        lecture = lire_charges(
+            charges.retenue.chemin.name,
+            charges.contenu,
+            table_bascules.regles,
+            signaler,
+        )
     table = lecture.table
     controler_table(table, lecture.compteurs)
 
     budget = lues["budget_obc"]
-    budget_obc = lire_budget(
-        budget.retenue.chemin.name, budget.contenu, lecture.masqueur, signaler
-    )
+    with _neutre("budget_obc"):
+        budget_obc = lire_budget(
+            budget.retenue.chemin.name, budget.contenu, lecture.masqueur, signaler
+        )
     fichier_planif = lues["planif"]
-    planif = lire_planif(
-        fichier_planif.retenue.chemin.name,
-        fichier_planif.contenu,
-        lecture.masqueur,
-        signaler,
-    )
+    with _neutre("planif"):
+        planif = lire_planif(
+            fichier_planif.retenue.chemin.name,
+            fichier_planif.contenu,
+            lecture.masqueur,
+            signaler,
+        )
 
     dernier = dernier_mois(table)
     mois_export = f"{sources['charges'].date_modification:%Y-%m}"
@@ -89,6 +106,9 @@ def generer(
     compteurs = lecture.compteurs
     rapport = Rapport(
         sources=sources,
+        fichiers_affiches={
+            cle: lecture.masqueur.masquer(s.chemin.name) for cle, s in sources.items()
+        },
         sha256_bascules=table_bascules.sha256,
         lignes_lues=compteurs.lignes_lues,
         lignes_vides=compteurs.lignes_vides,

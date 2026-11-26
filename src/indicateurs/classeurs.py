@@ -29,44 +29,64 @@ type Brut = str | int | float | bool | datetime | date | time | None
 """Valeur d'une cellule telle que lue, avant conversion."""
 
 
+class ClasseurRefuse(ErreurBloquante):
+    """Refus d'un classeur émis avant que les noms des collaborateurs soient connus (archive, format,
+    dimensions, formules, onglet `Sciforma` ou colonne `ID` / `Nom` manquants).
+
+    Message **neutre** (SPEC-0001, section 7) : le motif seul, sans nom de fichier, d'onglet ni d'en-tête
+    réel ; l'appelant le préfixe du rôle de la source par `au_nom_de`.
+    """
+
+
+def au_nom_de(role: str, refus: ClasseurRefuse) -> ErreurBloquante:
+    """Le refus, préfixé du rôle de la source (« fichier de charges », « fichier planif »…)."""
+    return ErreurBloquante(f"{role} : {refus}")
+
+
 def _mo(octets: int) -> str:
     return f"{octets / 1_000_000:.1f} Mo"
+
+
+def _milliers(entier: int) -> str:
+    return f"{entier:,}".replace(",", " ")
 
 
 def controler_archive(contenu: bytes, fichier: str) -> None:
     """Examine l'archive sans la décompresser : taille décompressée totale et taux de compression.
 
     `contenu` est exactement ce qui sera ensuite ouvert par `ouvrir` (une seule lecture du fichier,
-    menaces M-4 et M-7). Lève ErreurBloquante si ce n'est pas une archive lisible ou si un seuil est
-    dépassé.
+    menaces M-4 et M-7). Lève ClasseurRefuse si ce n'est pas une archive lisible ou si un seuil est
+    dépassé. `fichier` est le nom du fichier retenu : il n'est jamais cité, le message étant neutre
+    (SPEC-0001 CA-50, CA-51) ; il reste dans la signature pour les doubles de test qui reconnaissent la
+    source examinée (test_robustesse_lecture, M-7).
     """
     try:
         with zipfile.ZipFile(io.BytesIO(contenu)) as archive:
             membres = archive.infolist()
     except (zipfile.BadZipFile, OSError, EOFError, ValueError) as exc:
-        raise ErreurBloquante(
-            f"{fichier} n'est pas un classeur xlsx valide ({type(exc).__name__})."
+        raise ClasseurRefuse(
+            f"le fichier n'est pas un classeur xlsx valide ({type(exc).__name__}) ; fichier non lu."
         ) from exc
     decompressee = sum(m.file_size for m in membres)
     compressee = sum(m.compress_size for m in membres)
     if decompressee > TAILLE_DECOMPRESSEE_MAX:
-        raise ErreurBloquante(
-            f"{fichier} : taille décompressée {_mo(decompressee)}, au-delà du maximum de "
+        raise ClasseurRefuse(
+            f"taille décompressée {_mo(decompressee)}, au-delà du maximum de "
             f"{_mo(TAILLE_DECOMPRESSEE_MAX)} ; classeur non lu."
         )
     if decompressee > TAUX_COMPRESSION_MAX * max(compressee, 1):
-        raise ErreurBloquante(
-            f"{fichier} : taille décompressée {_mo(decompressee)} pour {_mo(compressee)} "
+        raise ClasseurRefuse(
+            f"taille décompressée {_mo(decompressee)} pour {_mo(compressee)} "
             f"compressés, taux de compression supérieur à {TAUX_COMPRESSION_MAX} ; classeur non lu."
         )
 
 
-def ouvrir(contenu: bytes, fichier: str) -> Workbook:
+def ouvrir(contenu: bytes) -> Workbook:
     """Ouvre un classeur déjà contrôlé par `controler_archive` ; formules conservées (data_only=False).
 
     Toute exception levée par zipfile ou openpyxl pendant l'ouverture (archive tronquée, membre chiffré,
     méthode de compression non gérée, XML invalide, référence de cellule invalide…) devient une
-    ErreurBloquante qui cite le fichier et le type d'exception, jamais une valeur de cellule (menace M-5).
+    ClasseurRefuse qui cite le type d'exception, jamais le fichier ni une valeur de cellule (menace M-5).
     La liste des exceptions possibles n'est pas fermée : elle dépend des versions de zipfile, lzma et
     openpyxl, d'où la capture large, toujours relancée.
     """
@@ -77,8 +97,8 @@ def ouvrir(contenu: bytes, fichier: str) -> Workbook:
             warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
             return load_workbook(io.BytesIO(contenu), data_only=False)
     except Exception as exc:
-        raise ErreurBloquante(
-            f"{fichier} n'est pas un classeur xlsx valide ({type(exc).__name__})."
+        raise ClasseurRefuse(
+            f"le fichier n'est pas un classeur xlsx valide ({type(exc).__name__}) ; fichier non lu."
         ) from exc
 
 
@@ -136,19 +156,19 @@ class EnTete:
     presentes: list[str]
 
 
-def controler_dimensions(onglet: Worksheet, fichier: str) -> None:
+def controler_dimensions(onglet: Worksheet) -> None:
     """Arrêt avant tout parcours si la feuille couvre plus de `CELLULES_MAX` positions (menace M-4)."""
     positions = onglet.max_row * onglet.max_column
     if positions > CELLULES_MAX:
-        raise ErreurBloquante(
-            f"{fichier} : la feuille couvre {onglet.max_row} lignes sur {onglet.max_column} "
-            f"colonnes, soit plus de {CELLULES_MAX} cellules ; classeur non lu."
+        raise ClasseurRefuse(
+            f"la feuille lue couvre {onglet.max_row} lignes sur {onglet.max_column} colonnes, "
+            f"soit plus de la borne de {_milliers(CELLULES_MAX)} cellules ; classeur non lu."
         )
 
 
-def ligne_en_tete(onglet: Worksheet, fichier: str) -> LigneCellules:
+def ligne_en_tete(onglet: Worksheet) -> LigneCellules:
     """Ligne 1 de l'onglet, après contrôle de ses dimensions."""
-    controler_dimensions(onglet, fichier)
+    controler_dimensions(onglet)
     return tuple(next(onglet.iter_rows(min_row=1, max_row=1), ()))
 
 
@@ -165,7 +185,7 @@ def lignes_donnees(onglet: Worksheet, en_tete: EnTete) -> list[LigneCellules]:
 
 
 def lire_en_tete(
-    ligne: LigneCellules, attendues: Sequence[str], fichier: str
+    ligne: LigneCellules, attendues: Sequence[str]
 ) -> tuple[EnTete, list[str]]:
     """Positions des colonnes attendues et liste des colonnes manquantes."""
     presentes: list[str] = []
@@ -177,8 +197,9 @@ def lire_en_tete(
         presentes.append(nom)
         if nom in attendues:
             if nom in positions:
-                raise ErreurBloquante(
-                    f"{fichier} : la colonne « {nom} » figure plusieurs fois dans l'en-tête."
+                # `nom` est une colonne attendue : le citer ne révèle aucun en-tête réel.
+                raise ClasseurRefuse(
+                    f"la colonne « {nom} » figure plusieurs fois dans l'en-tête."
                 )
             positions[nom] = i
     manquantes = [c for c in attendues if c not in positions]
@@ -189,15 +210,14 @@ def cellule(ligne: LigneCellules, position: int) -> Cell | MergedCell | None:
     return ligne[position] if position < len(ligne) else None
 
 
-def controler_formules(
-    ligne: LigneCellules, numero: int, en_tete: EnTete, fichier: str
-) -> None:
-    """Arrêt si une colonne lue de la ligne contient une formule (menaces M-6, M-12)."""
+def controler_formules(ligne: LigneCellules, numero: int, en_tete: EnTete) -> None:
+    """Arrêt si une colonne lue de la ligne contient une formule (menaces M-6, M-12) ; la colonne est
+    citée sous son nom attendu."""
     for colonne, position in en_tete.positions.items():
         c = cellule(ligne, position)
         if c is not None and est_formule(c):
-            raise ErreurBloquante(
-                f"{fichier}, ligne {numero}, colonne « {colonne} » : la cellule contient une "
+            raise ClasseurRefuse(
+                f"ligne {numero}, colonne « {colonne} » : la cellule contient une "
                 "formule ; seules des valeurs sont acceptées."
             )
 

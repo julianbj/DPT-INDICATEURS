@@ -892,7 +892,7 @@
       textes: {
         jh_par_cdv: `JH par CDV${suffixe}`,
         detail: `Détail par CDV${suffixe}`,
-        indication_repartition: `Les regroupements transverses ne sont pas comptés ici (100% = les 9 CDV numérotées) — périmètre : ${libellePerimetre.toLowerCase()}.`,
+        indication_repartition: `Les regroupements transverses ne sont pas comptés ici (100 % = les CDV numérotées) — périmètre : ${libellePerimetre.toLowerCase()}.`,
         indication_focus: `Répartition du temps passé sur la CDV 8 (${libellePerimetre.toLowerCase()}) entre les activités "Socle" et le reste.`,
         indication_evolution: `${libellePerimetre} (regroupements transverses non comptés), JH par mois — un groupe de barres par CDV, une barre par mois. Cliquez sur la légende pour isoler ou masquer un mois.`,
         indication_detail: projets
@@ -982,7 +982,12 @@
 
   const COULEUR_CRITIQUE = 'var(--status-critical)';
   const COULEUR_AVERTISSEMENT = 'var(--status-warning)';
-  const COULEUR_FAVORABLE = 'var(--delta-good)';
+  // Couleurs de texte posées sur la surface, définies pour chaque thème (contraste d'au moins 4,5:1) :
+  // écarts de la Vue OBC (SPEC-0007 CA-41) et valeurs non nulles des tuiles d'alerte de la Vue Projet
+  // (SPEC-0006 CA-57). `--status-critical` reste réservé aux fonds (badges, lignes d'alerte).
+  const COULEUR_FAVORABLE = 'var(--ecart-favorable)';
+  const COULEUR_DEFAVORABLE = 'var(--ecart-defavorable)';
+  const COULEUR_TUILE_ALERTE = 'var(--tuile-alerte)';
   const FOND_NEUTRE = 'var(--neutre-non-classe)';
   const PLUSIEURS = 'plusieurs';
   const MESSAGE_AUCUN_COLLABORATEUR = 'Aucun collaborateur avec saisie sur cette sélection.';
@@ -1024,11 +1029,11 @@
     return texte === '' || texte === null || texte === undefined ? TIRET_CADRATIN : String(texte);
   }
 
-  /** Écart signé : « + » devant une valeur affichée positive ou nulle ; couleur critique si elle est strictement positive. */
+  /** Écart signé : « + » devant une valeur affichée positive ou nulle ; couleur défavorable si elle est strictement positive. */
   function ecartAffiche(valeur) {
     const texte = formaterJH(valeur);
     if (/^[-−]/.test(texte)) return { texte, couleur: COULEUR_FAVORABLE };
-    return { texte: `+${texte}`, couleur: texte === formaterJH(0) ? COULEUR_FAVORABLE : COULEUR_CRITIQUE };
+    return { texte: `+${texte}`, couleur: texte === formaterJH(0) ? COULEUR_FAVORABLE : COULEUR_DEFAVORABLE };
   }
 
   // --- Modèle de la Vue Projet (fonctions pures, SPEC-0006) --------------------------------------
@@ -1213,7 +1218,7 @@
       inactifs: formaterEntier(inactifs.length),
       planif: formaterEntier(nombrePlanif),
     };
-    const couleurs = { inactifs: inactifs.length ? COULEUR_CRITIQUE : null, planif: nombrePlanif ? COULEUR_CRITIQUE : null };
+    const couleurs = { inactifs: inactifs.length ? COULEUR_TUILE_ALERTE : null, planif: nombrePlanif ? COULEUR_TUILE_ALERTE : null };
 
     // Panneaux (calculés seulement quand ils sont ouverts)
     function rattachementsEtObjets(filtresLignes, colonne) {
@@ -2136,7 +2141,8 @@
   const TEXTE_THEME_CLAIR = '#1A1A1A';
   const GRILLE_THEME_CLAIR = '#DEDDD6';
   const COULEURS_THEME_CLAIR = Object.freeze({ texte: TEXTE_THEME_CLAIR, grille: GRILLE_THEME_CLAIR });
-  const CHOIX_REGROUPEMENTS = [['tous', 'Tous'], ['cdv', 'CDV (1-9)'], ['hors_cdv', 'Hors CDV']];
+  // « CDV numérotées » : toute ligne dont `cdv` est non vide, quel que soit le numéro (SPEC-0005 section 1).
+  const CHOIX_REGROUPEMENTS = [['tous', 'Tous'], ['cdv', 'CDV numérotées'], ['hors_cdv', 'Hors CDV']];
 
   /** Normalisation d'un titre ou d'un libellé pour un nom de fichier : a-z, 0-9 et « - » seulement (section 5). */
   function normaliserNomFichier(texte) {
@@ -3753,7 +3759,7 @@
     const carteBarres = creerCarte(document, 'JH par CDV', 'jh_par_cdv', 'carte-parents', exporteur);
     const messageBarre = texte('message-barre', { role: 'status', hidden: true });
     carteBarres.element.appendChild(messageBarre);
-    const carteRepartition = creerCarte(document, 'Répartition des JH entre les 9 CDV', 'repartition_cdv', 'carte-groupes', exporteur);
+    const carteRepartition = creerCarte(document, 'Répartition des JH entre les CDV numérotées', 'repartition_cdv', 'carte-groupes', exporteur);
     const legendeRepartition = texte('total-graphique');
     const contexteRepartition = texte('legende-graphique');
     const indicationRepartition = texte('indication');

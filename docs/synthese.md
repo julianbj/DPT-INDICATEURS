@@ -8,8 +8,8 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 
 | Capacité | Domaine | Specs | Écrans | Services | Testés |
 |---|---|---|---|---|---|
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 10 | 8 | 15 | 524/524 |
-| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 86/86 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | — | 10 | 8 | 15 | 550/550 |
+| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | — | 2 | 0 | 5 | 93/93 |
 
 ## Spécifications
 
@@ -18,16 +18,16 @@ Vue d'ensemble tirée des fichiers de `docs/` et des citations (`SPEC-NNNN CA-n`
 | Capacité | Spec | Titre | Statut | ADR | Critères | Écrans | Testés |
 |---|---|---|---|---|---|---|---|
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0003](specs/0003-squelette-du-site-et-livrables-html.md) | Squelette du site et livrables HTML | validée | — | 82 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md) | 82/82 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0004](specs/0004-vue-departement.md) | Vue Département | validée | — | 37 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md) | 37/37 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0005](specs/0005-vue-cdv.md) | Vue CDV | validée | — | 42 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-003](ecrans/ECR-003-vue-cdv.md) | 42/42 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0006](specs/0006-vue-projet.md) | Vue Projet | validée | — | 56 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-004](ecrans/ECR-004-vue-projet.md) | 56/56 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0007](specs/0007-vue-obc.md) | Vue OBC (État du consommé par objet de coût) | validée | — | 40 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-005](ecrans/ECR-005-vue-obc.md) | 40/40 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0004](specs/0004-vue-departement.md) | Vue Département | validée | — | 38 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md) | 38/38 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0005](specs/0005-vue-cdv.md) | Vue CDV | validée | — | 44 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-003](ecrans/ECR-003-vue-cdv.md) | 44/44 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0006](specs/0006-vue-projet.md) | Vue Projet | validée | — | 57 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-004](ecrans/ECR-004-vue-projet.md) | 57/57 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0007](specs/0007-vue-obc.md) | Vue OBC (État du consommé par objet de coût) | validée | — | 41 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-005](ecrans/ECR-005-vue-obc.md) | 41/41 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0008](specs/0008-vue-collaborateur.md) | Vue Collaborateur | validée | — | 30 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md) | 30/30 |
 | [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0009](specs/0009-vue-prestataire.md) | Vue Prestataire | validée | — | 32 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 32/32 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0010](specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Exports image et Excel dans le navigateur | validée | — | 46 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-003](ecrans/ECR-003-vue-cdv.md), [ECR-004](ecrans/ECR-004-vue-projet.md), [ECR-005](ecrans/ECR-005-vue-obc.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 46/46 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 47 | — | 47/47 |
-| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0012](specs/0012-export-individuel-par-collaborateur.md) | Export individuel par collaborateur | validée | — | 51 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md), [ECR-008](ecrans/ECR-008-page-individuelle.md) | 51/51 |
-| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 61 | — | 61/61 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0010](specs/0010-exports-image-et-excel-dans-le-navigateur.md) | Exports image et Excel dans le navigateur | validée | — | 52 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-003](ecrans/ECR-003-vue-cdv.md), [ECR-004](ecrans/ECR-004-vue-projet.md), [ECR-005](ecrans/ECR-005-vue-obc.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md) | 52/52 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0011](specs/0011-presentation-powerpoint-du-mois.md) | Présentation PowerPoint du mois | validée | — | 56 | — | 56/56 |
+| [Restitution des indicateurs](capacites/restitution-des-indicateurs.md) | [SPEC-0012](specs/0012-export-individuel-par-collaborateur.md) | Export individuel par collaborateur | validée | — | 57 | [ECR-001](ecrans/ECR-001-coquille-du-site.md), [ECR-002](ecrans/ECR-002-vue-departement.md), [ECR-006](ecrans/ECR-006-vue-collaborateur.md), [ECR-007](ecrans/ECR-007-vue-prestataire.md), [ECR-008](ecrans/ECR-008-page-individuelle.md) | 57/57 |
+| [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0001](specs/0001-lecture-des-sources-et-table-de-faits.md) | Lecture des sources et table de faits | validée | — | 68 | — | 68/68 |
 | [Sources et table de faits](capacites/sources-et-table-de-faits.md) | [SPEC-0002](specs/0002-indicateurs-independants-des-filtres.md) | Indicateurs indépendants des filtres | validée | — | 25 | — | 25/25 |
 
 ## Écrans

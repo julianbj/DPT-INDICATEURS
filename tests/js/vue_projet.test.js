@@ -159,6 +159,8 @@ function estNeutre(couleur) {
 const COULEURS_HORS_SOCLE = ['#056B7D', 'VAR(--BLEU-PETROLE)', 'VAR(--SERIES-HORS-SOCLE)'];
 const COULEURS_PRARCH = ['#FBAA00', 'VAR(--JAUNE)', 'VAR(--SERIES-PRARCH)'];
 const CRITIQUE = 'var(--status-critical)';
+// Révision du 2026-11-24 (SPEC-0006 CA-14, CA-57) : couleur commune aux deux tuiles d'alerte, définie par thème.
+const TUILE_ALERTE = 'var(--tuile-alerte)';
 const AVERTISSEMENT = 'var(--status-warning)';
 
 function serie(repartition, libelle) {
@@ -375,6 +377,28 @@ test('tuiles Projets distincts, Total JH, JH interne, JH AT ; Lot 1 et Lot 2 com
   proche(m.consomme_mois.barres.reduce((s, b) => s + b.jh_interne + b.jh_at, 0), 11.5);
 });
 
+// SPEC-0005 CA-43
+// La ligne `Activités projets terminés` relève du groupe « Activité post projets », transverse (`cdv` vide) : pour
+// qu'elle soit dans la sélection de la Vue CDV, le filtre Regroupements est mis à « Tous ».
+test('Vue CDV « Projets uniquement » : une ligne Activités projets terminés de code P26-104 compte ; la Vue Projet l’écarte', () => {
+  const table = [
+    CDV(3, HS('P26-105', 'Cadrage', { jh_interne: 2 })),
+    APT({ activite: 'P26-104 Refonte portail', libelle_activite: 'Refonte portail', libelle_projet: 'Refonte portail', code_projet: 'P26-104', cle_projet: 'P26-104', jh_interne: 4 }),
+  ];
+  const cdv = modeleCdv(table, { perimetre: 'projets', regroupements: 'tous', deplies: tousDeplies(table) });
+  assert.equal(cdv.libelles.activites, 'Projets distincts');
+  assert.equal(cdv.tuiles.activites, entier(2), 'P26-104 et P26-105');
+  assert.equal(cdv.tuiles.total_jh, jh(6));
+  const blocApt = bloc(cdv, 'Activités post projets');
+  assert.ok((blocApt.activites || []).some((a) => a.cle === 'P26-104 Refonte portail'), JSON.stringify(blocApt.activites));
+
+  const projet = modele(table, { deplies: tousDeplies(table) });
+  assert.equal(projet.tuiles.projets, entier(1));
+  assert.equal(projet.tuiles.total_jh, jh(2));
+  const projets = projet.tableau.blocs.flatMap((b) => b.projets || []).map((p) => p.cle);
+  assert.ok(!projets.includes('P26-104'), JSON.stringify(projets));
+});
+
 /** Table de CA-11 : deux projets de première saisie 2026-09, un de première saisie 2026-08. */
 const T11 = [
   CDV(3, HS('P26-101', 'Alpha', { annee_mois: '2026-09' })),
@@ -435,12 +459,12 @@ const T14_PROJETS = {
 };
 
 // SPEC-0006 CA-14
-test('Inactifs depuis 3 mois+ : projets d’alerte inactif de la sélection CDV et pôle, indépendants de la période ; couleur critique si non nul', () => {
+test('Inactifs depuis 3 mois+ : projets d’alerte inactif de la sélection CDV et pôle, indépendants de la période ; couleur --tuile-alerte si non nul', () => {
   const opts = { projets: T14_PROJETS };
   for (const periode of [null, '2026-07', '2026-08', '2026-09']) {
     const m = modele(T14, { periode }, opts);
     assert.equal(m.tuiles.inactifs, entier(3), String(periode));
-    assert.equal(m.couleurs.inactifs, CRITIQUE, String(periode));
+    assert.equal(m.couleurs.inactifs, TUILE_ALERTE, String(periode));
     assert.equal(modele(T14, { periode, cdv: '3 - Data' }, opts).tuiles.inactifs, entier(2), String(periode));
   }
   const sans = modele(T14, {}, { projets: {} });
@@ -454,9 +478,22 @@ test('Sans aucune saisie (planif) : le nombre de la liste, quels que soient la C
   for (const etat of [{}, { cdv: '3 - Data' }, { periode: '2026-08' }, { pole: 'Z.9.9.9' }, { cdv: 'PIN-1 Instance', periode: '2026-09', pole: 'A.5.1.0' }]) {
     const m = modele(T5, etat, { planif });
     assert.equal(m.tuiles.planif, entier(4), JSON.stringify(etat));
-    assert.equal(m.couleurs.planif, CRITIQUE, JSON.stringify(etat));
+    // Révision du 2026-11-24 (SPEC-0006 section 3, CA-57) : même couleur que la tuile Inactifs.
+    assert.equal(m.couleurs.planif, TUILE_ALERTE, JSON.stringify(etat));
   }
   assert.equal(modele(T5, {}, { planif: PLANIF_VIDE }).couleurs.planif, null);
+});
+
+// SPEC-0006 CA-57
+test('tuiles d’alerte : Inactifs et Sans aucune saisie (planif) portent var(--tuile-alerte) si non nulles, la couleur ordinaire à 0', () => {
+  const planif = { nombre: 2, lignes: T5_PLANIF.lignes.slice(0, 2) };
+  const m = modele(T14, {}, { projets: T14_PROJETS, planif });
+  assert.equal(m.couleurs.inactifs, TUILE_ALERTE);
+  assert.equal(m.couleurs.planif, TUILE_ALERTE);
+  assert.notEqual(m.couleurs.inactifs, CRITIQUE);
+  const zero = modele(T14, {}, { projets: {}, planif: PLANIF_VIDE });
+  assert.equal(zero.couleurs.inactifs, null);
+  assert.equal(zero.couleurs.planif, null);
 });
 
 // SPEC-0006 CA-16

@@ -179,7 +179,7 @@ def note_cdv(
     total = chiffres.total
     if not barres:
         return _note(
-            f"Aucune donnée sur les 9 CDV numérotées {periode.accroche}.", [], vigilance
+            f"Aucune donnée sur les CDV numérotées {periode.accroche}.", [], vigilance
         )
     premiere = barres[0]
     constat = (

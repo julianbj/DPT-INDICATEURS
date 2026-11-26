@@ -596,7 +596,7 @@ class _Composeur:
         self.chiffres_cles(
             diapositive,
             [
-                ("Projets actifs", format_entier(chiffres.projets)),
+                ("Projets distincts", format_entier(chiffres.projets)),
                 ("Consommé (JH)", format_jh(chiffres.consomme)),
                 ("Études distinctes", format_entier(chiffres.etudes)),
                 ("Activités projets terminés (JH)", format_jh(chiffres.termines)),

@@ -79,10 +79,9 @@ LONG_1 = _fictif("zlo_0006", "Longnom, " + "a" * 120 + "b")
 LONG_2 = _fictif("zlo_0007", "Longnom, " + "a" * 120 + "c")
 TRONQUE = "longnom-" + "a" * 92
 assert len(TRONQUE) == 100
-# Titulaire dont le nom se normalise en `collaborateur`. Le critère dit « nommé `Collaborateur` » ; un nom réduit
-# à ce seul mot serait trouvé, comme nom complet, dans le code intégré (« Vue Collaborateur ») de toutes les autres
-# pages, qui seraient bloquées par leur scan (section 7) : le symbole non latin ajouté ne change pas le nom
-# normalisé (défaut signalé de la spec).
+# Titulaire dont le nom se normalise en `collaborateur` sans être réduit à ce seul mot : le cas donné en exemple
+# par CA-44, révisé le 2026-11-23 (`Collaborateur, 李`). Un nom réduit à `Collaborateur` serait trouvé, comme nom
+# complet, dans le code intégré (« Vue Collaborateur ») des autres pages (section 7).
 NOMME_COLLABORATEUR = _fictif("zco_0004", "Collaborateur, 李")
 NON_LATIN = _fictif("zcj_0005", "李, 小龙")
 B3 = _fictif("zdb_0003", "Dupont Jean 2")

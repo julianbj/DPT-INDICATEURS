@@ -44,7 +44,9 @@ from test_spec_0003_commande import (
 
 ISOLE_09 = nom_presentation("2026-09")
 CUMUL_09 = nom_presentation("2026-09", cumul=True)
-INVALIDE = "Mois invalide : attendu AAAA-MM."
+# Révision du 2026-11-24 (conclusion unique) : tout message d'arrêt se termine par cette phrase.
+CONCLUSION = "Aucune présentation n'est écrite."
+INVALIDE = f"Mois invalide : attendu AAAA-MM. {CONCLUSION}"
 
 
 def _sources(tmp_path: Path, *, avec_octobre_non_publie: bool = False) -> Chemins:
@@ -135,9 +137,9 @@ def test_mois_absent_de_la_table_refuse(tmp_path: Path) -> None:
     execution = lancer_presentation(chemins, sortie, mois="2026-03")
 
     assert execution.code != 0
-    assert "Aucune donnée pour Mars 2026 : présentation non générée." in _message(
+    assert f"Aucune donnée pour Mars 2026. {CONCLUSION}" in _message(execution.tout), (
         execution.tout
-    ), execution.tout
+    )
     assert fichiers(sortie) == {}
 
 
@@ -154,13 +156,14 @@ def test_mois_non_publie_refuse_sans_rien_modifier(tmp_path: Path) -> None:
 
     assert execution.code != 0
     assert (
-        "Octobre 2026 n'est pas publié dans la version publique : présentation non générée."
+        f"Octobre 2026 n'est pas publié dans la version publique. {CONCLUSION}"
         in _message(execution.tout)
     ), execution.tout
     assert fichiers(sortie) == avant
 
 
-# Cas de la section 1 : aucun mois publié, sans `--mois`.
+# SPEC-0011 CA-6
+# Révision du 2026-11-24 : sans `--mois` et sans aucun mois publié, « Aucun mois publié. Aucune présentation… ».
 def test_aucun_mois_publie_sans_mois_refuse(tmp_path: Path) -> None:
     chemins = construire(
         jeu_ppt(mois_non_publie("2026-08") + mois_non_publie("2026-09")),
@@ -171,9 +174,9 @@ def test_aucun_mois_publie_sans_mois_refuse(tmp_path: Path) -> None:
     execution = lancer_presentation(chemins, sortie)
 
     assert execution.code != 0
-    assert "Aucun mois publié : présentation non générée." in _message(
+    assert f"Aucun mois publié. {CONCLUSION}" in _message(execution.tout), (
         execution.tout
-    ), execution.tout
+    )
     assert fichiers(sortie) == {}
 
 
@@ -202,10 +205,20 @@ def test_erreur_de_la_chaine_meme_message_que_generer(
 
     assert generer.code != 0, "le double n'a pas provoqué d'erreur de `generer`"
     assert presentation.code != 0
-    assert _erreurs(presentation.erreur) == _erreurs(generer.erreur), (
+    # Révision du 2026-11-24 : texte de `generer` à la conclusion près ; « Aucune page n'est écrite. » est
+    # remplacée par la conclusion de la présentation, ou celle-ci suit le texte de `generer` après une espace.
+    page = "Aucune page n'est écrite."
+    attendues = [
+        ligne.replace(page, CONCLUSION)
+        if page in ligne
+        else f"{ligne.rstrip()} {CONCLUSION}"
+        for ligne in _erreurs(generer.erreur)
+    ]
+    assert _erreurs(presentation.erreur) == attendues, (
         presentation.erreur,
         generer.erreur,
     )
+    assert "Aucune page" not in presentation.erreur
     assert fichiers(sortie) == {}
 
 

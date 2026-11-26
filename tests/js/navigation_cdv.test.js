@@ -324,10 +324,9 @@ test('Vue CDV puis Vue Département puis Vue CDV : filtres, bloc déplié et tri
   cliquer(enteteBloc(vueCdv(document), T));
   assert.deepEqual(activitesParBloc(vueCdv(document))[T], ['P26-104 - Refonte portail', 'P26-105 Cadrage SI'], 'tri initial : Total JH décroissant');
   cliquer(enteteTri(vueCdv(document), '2', 'activite'));
-  // Le sens du premier clic n'est pas fixé : on retient l'ordre qui diffère de l'ordre initial.
-  if (activitesParBloc(vueCdv(document))[T][0] === 'P26-104 - Refonte portail') cliquer(enteteTri(vueCdv(document), '2', 'activite'));
+  // Révision du 2026-11-23 : le premier clic sur Activité range par ordre alphabétique croissant.
   const trie = activitesParBloc(vueCdv(document))[T];
-  assert.deepEqual(trie, ['P26-105 Cadrage SI', 'P26-104 - Refonte portail'], 'trié par libellé d’activité');
+  assert.deepEqual(trie, ['P26-105 Cadrage SI', 'P26-104 - Refonte portail'], 'premier clic : libellé d’activité croissant');
   const avant = contenu(vueCdv(document));
 
   allerA(document, 'departement');
@@ -381,10 +380,39 @@ test('première visite de la Vue CDV : valeurs initiales des filtres, blocs de C
   const presses = (attribut) => Object.fromEntries(visibles(vue, `button[data-${attribut}]`).map((b) => [b.getAttribute(`data-${attribut}`), b.getAttribute('aria-pressed') === 'true']));
   assert.deepEqual(presses('perimetre'), { tous: true, projets: false, hors_projets: false });
   assert.deepEqual(presses('regroupements'), { tous: false, cdv: true, hors_cdv: false });
+  // Révision du 2026-11-24 : l'option initiale s'intitule « CDV numérotées ».
+  assert.equal(norm(texte(bouton(vue, 'regroupements', 'cdv'))), 'CDV numérotées');
   assert.deepEqual(cles(vue, '1'), [T, H]);
   assert.equal(visibles(vue, '[aria-expanded="true"]').length, 0);
   assert.equal(visibles(vue, '[data-niveau="2"]').length, 0);
   assert.equal(tuile(vue, 'total_jh'), norm(jh(22.75)));
+});
+
+// SPEC-0005 CA-44
+test('intitulés sans nombre de CDV : boutons Regroupements, titre et indication du camembert', () => {
+  const { document } = monterCdv();
+  const vue = vueCdv(document);
+  const boutons = visibles(vue, 'button[data-regroupements]');
+  assert.deepEqual(boutons.map((b) => norm(texte(b))), ['Tous', 'CDV numérotées', 'Hors CDV']);
+
+  const carte = visibles(vue, '[data-exportable="repartition_cdv"]')[0];
+  assert.ok(carte, 'carte du camembert');
+  const elements = [...vue.querySelectorAll('*')].filter((e) => estVisible(e));
+  const titre = 'Répartition des JH entre les CDV numérotées';
+  assert.ok(
+    [carte, ...carte.querySelectorAll('*')].some((e) => norm(e.textContent) === titre),
+    `titre « ${titre} » attendu dans : ${norm(carte.textContent)}`,
+  );
+  // L'emplacement de l'indication dans la vue n'est pas fixé par la spec : on la cherche dans toute la vue.
+  const indication = 'Les regroupements transverses ne sont pas comptés ici (100 % = les CDV numérotées) — périmètre : ensemble des activités.';
+  const porteuse = elements.find((e) => norm(e.textContent) === norm(indication));
+  assert.ok(porteuse, 'indication du camembert attendue');
+  assert.ok(porteuse.textContent.includes('100 %'), 'espace insécable U+00A0 entre 100 et %');
+
+  for (const t of [...boutons.map((b) => texte(b)), carte.textContent, porteuse.textContent]) {
+    assert.doesNotMatch(t, /1-9/);
+    assert.doesNotMatch(t, /9 CDV/);
+  }
 });
 
 // ECR-003 RN-1
@@ -617,7 +645,8 @@ test('cliquer un en-tête triable trie tous les niveaux de même rang de tous le
   cliquer(enteteTri(vueCdv(document), '2', 'activite'));
   let a = activitesParBloc(vueCdv(document));
   const s1 = sens(a[T], T_LIBELLE_ASC);
-  assert.ok(s1, `CDV 3 triée par libellé d'activité : ${a[T]}`);
+  // Révision du 2026-11-23 (sens du premier clic) : colonne de texte → ordre croissant.
+  assert.equal(s1, 'asc', `CDV 3 triée par libellé d'activité croissant : ${a[T]}`);
   assert.equal(sens(a[H], H_LIBELLE_ASC), s1, 'CDV 8 triée dans le même sens');
 
   cliquer(enteteTri(vueCdv(document), '2', 'activite'));
@@ -638,7 +667,8 @@ test('tri par Activité : libellé d’activité, tous les blocs dépliés, y co
   cliquer(enteteBloc(vueCdv(document), T));
   cliquer(enteteTri(vueCdv(document), '2', 'activite'));
   const s = sens(activitesParBloc(vueCdv(document))[T], T_LIBELLE_ASC);
-  assert.ok(s, 'rangé par libelle_activite (« Cadrage SI » avant « Refonte portail »), et non par activite');
+  // Révision du 2026-11-23 : premier clic = ordre alphabétique croissant de libelle_activite.
+  assert.equal(s, 'asc', 'rangé par libelle_activite croissant (« Cadrage SI » avant « Refonte portail »), et non par activite');
   cliquer(enteteBloc(vueCdv(document), H));
   assert.equal(sens(activitesParBloc(vueCdv(document))[H], H_LIBELLE_ASC), s, 'bloc déplié après le clic : même tri');
   cliquer(enteteTri(vueCdv(document), '2', 'activite'));

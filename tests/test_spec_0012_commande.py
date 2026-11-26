@@ -49,11 +49,11 @@ from test_spec_0003_commande import (
 )
 from test_spec_0003_scan import correspondances_neutralisees
 
-INDIQUEZ = "Indiquez --collaborateur <identifiant> ou --tous."
-INCONNU = "Collaborateur inconnu : aucun fichier écrit."
-REFUS_PRESTATAIRE = (
-    "Les prestataires n'ont pas d'export individuel : aucun fichier écrit."
-)
+# Révision du 2026-11-24 (conclusion unique) : tout refus se termine par « Aucun export individuel écrit. ».
+AUCUN_EXPORT = "Aucun export individuel écrit."
+INDIQUEZ = f"Indiquez --collaborateur <identifiant> ou --tous. {AUCUN_EXPORT}"
+INCONNU = f"Collaborateur inconnu. {AUCUN_EXPORT}"
+REFUS_PRESTATAIRE = f"Les prestataires n'ont pas d'export individuel. {AUCUN_EXPORT}"
 
 
 def _taches() -> dict[str, dict[str, object]]:
@@ -216,10 +216,19 @@ def test_erreur_de_la_chaine_meme_message_que_generer(
 
     assert generer.code != 0, "le double n'a pas provoqué d'erreur de `generer`"
     assert individuel.code != 0
-    assert _erreurs(individuel.erreur) == _erreurs(generer.erreur), (
+    # Révision du 2026-11-24 : texte de `generer` à la conclusion près.
+    page = "Aucune page n'est écrite."
+    attendues = [
+        ligne.replace(page, AUCUN_EXPORT)
+        if page in ligne
+        else f"{ligne.rstrip()} {AUCUN_EXPORT}"
+        for ligne in _erreurs(generer.erreur)
+    ]
+    assert _erreurs(individuel.erreur) == attendues, (
         individuel.erreur,
         generer.erreur,
     )
+    assert "Aucune page" not in individuel.erreur
     assert fichiers(sortie) == {}
 
 
@@ -277,6 +286,7 @@ def test_rapport_complet_et_sans_nom(tmp_path: Path) -> None:
         r"mois non publiés \(version publique\) : 2026-09\s*$", rapport, re.MULTILINE
     ), rapport
 
+    # Révision du 2026-11-23 : « prestataire », mot de règle du rapport, est hors de cette vérification.
     assert fuites_de(execution.tout, TOUS) == [], fuites_de(execution.tout, TOUS)
     for relatif in individuels(fichiers(sortie)):
         assert Path(relatif).name not in execution.tout, relatif

@@ -342,6 +342,63 @@ def test_premier_mois_de_l_annee_sans_comparaison(tmp_path: Path) -> None:
     ), _note(produite, 2)
 
 
+# SPEC-0011 CA-31
+def test_janvier_compare_a_decembre_de_l_annee_precedente(tmp_path: Path) -> None:
+    # Révision du 2026-11-23 : pour M = janvier, le mois précédent est décembre de l'année précédente ; publié
+    # et non nul (80,0 JH), il donne une comparaison « vs le mois précédent » : 90,0 − 80,0 = +10,0 JH.
+    produite = produire_presentation(
+        tmp_path,
+        jeu_ppt(_jeu_volume([("2025-12", 80.0), ("2026-01", 90.0)])),
+        mois="2026-01",
+    )
+    notes = normaliser(_toutes_les_notes(produite))
+    assert "vs le mois précédent" in notes, notes
+    assert "+10,0 JH" in notes, notes
+
+
+# SPEC-0011 CA-48
+def test_projet_a_zero_jh_suivi_mais_pas_actif_en_cumul(tmp_path: Path) -> None:
+    # Cumul jusqu'à Septembre 2026. P26-501 a du consommé en août et en septembre ; P26-777 n'a qu'une ligne
+    # de Septembre à 0 JH (catégorie Projets) : suivi (Projets distincts = 2), mais pas actif ce mois-là (1).
+    a, b, c = EQUIPE
+    saisies: list[dict[str, Cellule]] = []
+    for mois in ("2026-08", "2026-09"):
+        saisies += [
+            ligne(
+                a,
+                mois,
+                parent="1 - Urbanisme",
+                activite="P26-501 Projet Pe",
+                objet="P26-501",
+                interne=2.0,
+            ),
+            ligne(b, mois, interne=1.0),
+            ligne(c, mois, interne=1.0),
+        ]
+    saisies.append(
+        ligne(
+            c,
+            "2026-09",
+            parent="1 - Urbanisme",
+            activite="P26-777 Projet Zero",
+            objet="P26-777",
+            interne=0.0,
+        )
+    )
+    produite = produire_presentation(
+        tmp_path, jeu_ppt(saisies), mois="2026-09", cumul=True
+    )
+
+    note = normaliser(_note(produite, 4))
+    assert "sur le seul mois de Septembre" in note, note
+    assert re.search(r"(?<!\d)2 projets", note), f"nombre de projets suivis : {note}"
+    actifs = re.search(r"(\d+) projets? actifs? \(consommé non nul\)", note)
+    assert actifs, f"« projets actifs (consommé non nul) » absent : {note}"
+    assert actifs.group(1) == "1", note
+    chiffre = produite.pptx.diapositive(4).chiffre_cle("Projets distincts")
+    assert re.search(r"(?<!\d)2(?!\d)", chiffre), chiffre
+
+
 # SPEC-0011 CA-32
 def test_chiffres_du_mois_seul_en_cumul_seulement(
     complet_09: Produite, complet_09_cumul: Produite

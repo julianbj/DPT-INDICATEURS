@@ -4,7 +4,7 @@ Fonctions pures sur la **composition publique** (SRV-006) : lignes de `TablePubl
 budget OBC. Elles ne reçoivent jamais la table nominative (CA-17). Aucune règle de classement n'est réécrite :
 `cdv`, `groupe_activite`, `socle`, `classification`, `poste_obc`, `categorie`, `etude` et `cle_projet` sont
 lus tels que la génération les a calculés. Chaque chiffre suit la règle de la vue du site qui l'affiche :
-- CDV et Focus CDV 8 : Vue CDV, « Ensemble des activités », « CDV (1-9) » (lignes de `cdv` non vide) ;
+- CDV et Focus CDV 8 : Vue CDV, « Ensemble des activités », « CDV numérotées » (lignes de `cdv` non vide) ;
 - groupes d'activité : Vue Département, une part par groupe de total non nul, ordre de la table des groupes,
   « Non classé » en dernier ;
 - projets : Vue Projet, « Toutes les CDV » (lignes de catégorie `Projets`, un projet par `cle_projet`, compté
@@ -52,6 +52,8 @@ MOIS_FR = (
     "Décembre",
 )
 MOIS_VALIDE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+CONCLUSION = "Aucune présentation n'est écrite."
+"""Fin de tout message d'arrêt de la présentation, un conseil éventuel la précédant (SPEC-0011 section 1)."""
 CDV_FOCUS = 8
 TIRET = "—"
 ESPACE_INSECABLE = " "
@@ -560,7 +562,14 @@ def chiffres_obc(
                     poste, poste or LIBELLE_POSTE_VIDE, False, mesure[poste], None, None
                 )
             )
-    lignes.sort(key=lambda ligne: -ligne.consomme)
+    # Consommé décroissant ; à consommé égal, libellé croissant, comme la Vue OBC (SPEC-0011 CA-53).
+    lignes.sort(
+        key=lambda ligne: (
+            -round(ligne.consomme, 6),
+            replier(ligne.libelle),
+            ligne.libelle,
+        )
+    )
     hors_socle = (
         LigneObc(HORS_SOCLE, LIBELLE_HORS_SOCLE, False, mesure[HORS_SOCLE], None, None)
         if HORS_SOCLE in mesure

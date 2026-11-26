@@ -117,8 +117,12 @@ def test_feuille_aux_dimensions_demesurees_arretee_avant_parcours(
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
-    assert str(CELLULES_MAX) in execution.erreur
+    # SPEC-0001 CA-62 et CA-68 (révision du 2026-11-24) : message neutre, rôle de la source sans nom de fichier.
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.erreur
+    # Borne citée avec ou sans séparateur de milliers (la spec l'écrit « 10 000 000 »).
+    chiffres = re.sub(r"(?<=\d)[\s  .](?=\d{3}\b)", "", execution.erreur)
+    assert str(CELLULES_MAX) in chiffres, execution.erreur
     assert execution.sortie == ""
     assert sans_trace_python(execution.tout)
 
@@ -134,7 +138,10 @@ def test_borne_de_cellules_sur_planif_et_budget(chemins: Chemins, source: str) -
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert chemin.name in execution.erreur
+    # SPEC-0001 CA-62 et CA-68 : message neutre.
+    role = "fichier planif" if source == "planif" else "fichier budget"
+    assert role in execution.erreur
+    assert chemin.name not in execution.erreur
     assert sans_trace_python(execution.tout)
 
 
@@ -182,7 +189,9 @@ def test_membre_chiffre_ou_compression_non_geree(
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
+    # SPEC-0001 CA-51 et CA-68 : message neutre.
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.erreur
     assert exception in execution.erreur
     assert execution.sortie == ""
     assert sans_trace_python(execution.tout)
@@ -231,7 +240,9 @@ def test_nan_dans_le_xml_d_une_feuille_arrete_sans_trace(chemins: Chemins) -> No
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
+    # SPEC-0001 CA-51 et CA-68 : message neutre.
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.erreur
     assert sans_trace_python(execution.tout)
 
 

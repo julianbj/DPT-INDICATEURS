@@ -79,7 +79,7 @@ def test_cumul_sans_les_mois_non_publies_et_mention_sur_le_titre(
 
 # SPEC-0011 CA-12
 def test_graphiques_cdv_egaux_a_la_vue_cdv(complet_09: Produite) -> None:
-    # Vue CDV, Septembre 2026, tous les pôles, « Ensemble des activités », « CDV (1-9) » :
+    # Vue CDV, Septembre 2026, tous les pôles, « Ensemble des activités », « CDV numérotées » :
     # CDV 1 = 4,0 + 1,0 AT ; CDV 3 = 2,0 ; CDV 8 = 3,0 (socle) + 1,0 + 1,0 AT.
     diapositive = complet_09.pptx.diapositive(2)
     jh_par_cdv = diapositive.graphique_avec_serie("JH interne")
@@ -119,7 +119,7 @@ def test_secteurs_des_groupes_egaux_a_la_vue_departement(complet_09: Produite) -
 def _tuiles_projet(produite: Produite) -> tuple[int, int, int]:
     diapositive = produite.pptx.diapositive(4)
     return (
-        _premier_entier(diapositive.chiffre_cle("Projets actifs")),
+        _premier_entier(diapositive.chiffre_cle("Projets distincts")),
         _premier_entier(diapositive.chiffre_cle("Études distinctes")),
         _premier_entier(diapositive.chiffre_cle("Inactif > 3 mois")),
     )
@@ -133,6 +133,8 @@ def test_chiffres_projet_egaux_aux_tuiles_de_la_vue_projet(
     # P26-200 (ligne à 0 JH comprise) = 3 ; études distinctes = 1 ; inactifs depuis 3 mois+ = 1 (P26-300,
     # dernière saisie 2026-05, au regard du dernier mois publié 2026-09).
     assert _tuiles_projet(complet_09) == (3, 1, 1)
+    # Révision du 2026-11-24 : chiffre clé « Projets distincts », aucun intitulé « Projets actifs ».
+    assert "Projets actifs" not in complet_09.pptx.diapositive(4).texte
 
     # Juillet 2026 : P26-501 et P26-502 = 2 ; l'inactif reste compté au regard de 2026-09, pas de 2026-07.
     juillet = produire_presentation(tmp_path, jeu_complet(), mois="2026-07")

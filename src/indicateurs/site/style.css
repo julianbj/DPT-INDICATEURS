@@ -62,8 +62,14 @@
   --series-prarch: var(--jaune);
   --status-critical: var(--bordeaux);
   --status-warning: color-mix(in srgb, var(--orange) 70%, black);
-  --delta-good: var(--vert-turquoise);
   --surlignage-recherche: var(--jaune);
+  /* Texte posé sur la surface, redéfini en thème sombre : contraste d'au moins 4,5:1 sur la surface, le
+     fond (et, pour les tuiles d'alerte, le fond de survol des tuiles cliquables) de chaque thème.
+     Écarts de la Vue OBC (SPEC-0007 CA-41) : #007F5C (5,0:1 sur la surface) et #B32340 (6,5:1).
+     Tuiles Inactifs et Sans aucune saisie (planif) de la Vue Projet (SPEC-0006 CA-57) : #B32340. */
+  --ecart-favorable: color-mix(in srgb, var(--vert-turquoise) 75%, black);
+  --ecart-defavorable: var(--bordeaux);
+  --tuile-alerte: var(--bordeaux);
   /* Vues Collaborateur et Prestataire (SPEC-0008, SPEC-0009) : séries des trois catégories exclusives, par
      rang d'affichage (couleurs de l'ancienne charte), et texte d'un lien ou d'un bouton de retour. */
   --serie-categorie-1: var(--rose-vif);
@@ -109,6 +115,10 @@
     --lien: var(--bleu-acier);
     /* Le bleu moyen tombait à 3,1:1 (2,0:1 au survol) ; le bleu gris atteint 11,2:1 et 7,1:1. */
     --texte-bouton: var(--bleu-gris);
+    /* #00A97A : 5,4:1 sur la surface ; #CE7083 : 4,9:1 ; #D991A0 : 6,6:1, et 4,8:1 au survol des tuiles. */
+    --ecart-favorable: var(--vert-turquoise);
+    --ecart-defavorable: color-mix(in srgb, var(--bordeaux) 65%, white);
+    --tuile-alerte: color-mix(in srgb, var(--bordeaux) 50%, white);
   }
 }
 

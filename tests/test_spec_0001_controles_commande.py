@@ -19,6 +19,7 @@ from fabriques import (
     saisie,
     sans_trace_python,
 )
+
 from indicateurs.controles import controler_table
 from indicateurs.modele import CompteursLecture, ErreurBloquante, LigneFaits
 

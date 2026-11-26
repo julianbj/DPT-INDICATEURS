@@ -24,6 +24,7 @@ from fabriques import (
     saisie,
     sans_trace_python,
 )
+
 from indicateurs.modele import ErreurBloquante, LigneFaits
 
 COLONNES_TABLE = {
@@ -83,6 +84,7 @@ def test_ordre_des_colonnes_et_colonnes_en_trop_sans_effet(tmp_path: Path) -> No
 
 
 # SPEC-0001 CA-8
+# Cas « ID et Nom présentes » : le message cite les colonnes manquantes et les colonnes présentes.
 def test_colonnes_manquantes_citees_avec_les_colonnes_presentes(
     chemins: Chemins,
 ) -> None:
@@ -105,17 +107,52 @@ def test_colonnes_manquantes_citees_avec_les_colonnes_presentes(
         assert presente in execution.erreur
 
 
-# SPEC-0001 CA-9
-def test_onglet_sciforma_absent_cite_les_onglets_presents(chemins: Chemins) -> None:
-    ecrire_charges(
-        chemins.charges, Jeu().saisies, onglet="Export", autres_onglets=["Synthèse"]
-    )
+# SPEC-0001 CA-8
+# Révision du 2026-11-24 : quand `ID` ou `Nom` manque, les noms ne sont pas connus ; le message nomme le
+# « fichier de charges », cite la colonne attendue manquante et ne cite aucune colonne présente.
+@pytest.mark.parametrize("manquante", ["ID", "Nom"])
+def test_id_ou_nom_manquant_message_neutre_sans_colonne_presente(
+    chemins: Chemins, manquante: str
+) -> None:
+    colonnes = [c for c in COLONNES_EXPORT if c != manquante] + ["Entete_Zorglub"]
+    ecrire_charges(chemins.charges, Jeu().saisies, colonnes=colonnes)
+    fixer_mtime(chemins.charges, Jeu().mtime_charges)
 
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert "Export" in execution.erreur
-    assert "Synthèse" in execution.erreur
+    assert "fichier de charges" in execution.erreur
+    assert re.search(rf"(?<!\w){manquante}(?!\w)", execution.erreur)
+    assert "Zorglub" not in execution.tout
+    for presente in ("Pôle Ogur", "OBJET DE COÛT", "Nb JH interne", "Secteur"):
+        assert presente not in execution.erreur, presente
+    assert chemins.charges.name not in execution.tout
+    assert sans_trace_python(execution.tout)
+
+
+# SPEC-0001 CA-9
+# Révision du 2026-11-24 : le message nomme le « fichier de charges » et cite l'onglet attendu `Sciforma`,
+# sans citer aucun onglet présent.
+def test_onglet_sciforma_absent_cite_l_onglet_attendu_sans_les_presents(
+    chemins: Chemins,
+) -> None:
+    ecrire_charges(
+        chemins.charges,
+        Jeu().saisies,
+        onglet="Onglet_Zorglub",
+        autres_onglets=["Synthèse"],
+    )
+    fixer_mtime(chemins.charges, Jeu().mtime_charges)
+
+    execution = lancer(chemins)
+
+    assert execution.code != 0
+    assert "fichier de charges" in execution.erreur
+    assert "Sciforma" in execution.erreur
+    assert "Zorglub" not in execution.tout
+    assert "Synthèse" not in execution.tout
+    assert chemins.charges.name not in execution.tout
+    assert sans_trace_python(execution.tout)
 
 
 # SPEC-0001 CA-10

@@ -30,6 +30,7 @@ from indicateurs import antifuite
 from indicateurs.antifuite import ListeExceptions, Zone
 from indicateurs.masquage import visible
 from indicateurs.modele import ErreurBloquante, LigneFaits
+from indicateurs.presentation_donnees import CONCLUSION
 
 PARTIES_AUTORISEES = tuple(
     re.compile(motif)
@@ -74,14 +75,14 @@ _REMPLACEMENT = "texte de remplacement d'une forme"
 def _arreter(type_correspondance: str, zone: str) -> NoReturn:
     raise ErreurBloquante(
         f"Scan anti-fuite de la présentation : correspondance de type « {type_correspondance} » "
-        f"dans la zone {zone}. Aucun fichier n'est écrit. Corriger le libellé à la source ; s'il "
-        "s'agit d'un mot courant qui est aussi un mot de nom, l'ajouter à la liste d'exceptions."
+        f"dans la zone {zone}. Corriger le libellé à la source ; s'il s'agit d'un mot courant qui est "
+        f"aussi un mot de nom, l'ajouter à la liste d'exceptions. {CONCLUSION}"
     )
 
 
 def _illisible(zone: str) -> ErreurBloquante:
     return ErreurBloquante(
-        f"Contrôle de la présentation : {zone} illisible. Aucun fichier n'est écrit."
+        f"Contrôle de la présentation : {zone} illisible. {CONCLUSION}"
     )
 
 
@@ -129,11 +130,11 @@ def controler_parties(parties: Mapping[str, bytes]) -> None:
         if not any(motif.fullmatch(nom) for motif in PARTIES_AUTORISEES):
             raise ErreurBloquante(
                 f"Contrôle de la présentation : partie hors liste d'autorisation ({visible(nom)}). "
-                "Aucun fichier n'est écrit."
+                f"{CONCLUSION}"
             )
     if _relations_externes(parties, "relations"):
         raise ErreurBloquante(
-            "Contrôle de la présentation : relation de mode External. Aucun fichier n'est écrit."
+            f"Contrôle de la présentation : relation de mode External. {CONCLUSION}"
         )
     for nom, donnees in parties.items():
         if nom.endswith(".xlsx") and _relations_externes(
@@ -141,7 +142,7 @@ def controler_parties(parties: Mapping[str, bytes]) -> None:
         ):
             raise ErreurBloquante(
                 "Contrôle de la présentation : relation de mode External dans un classeur embarqué. "
-                "Aucun fichier n'est écrit."
+                f"{CONCLUSION}"
             )
 
 

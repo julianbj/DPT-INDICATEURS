@@ -70,9 +70,13 @@ def lire_planif(
     """Feuilles du planif dont la charge finale, arrondie à 2 décimales, vaut 0.
 
     Tout texte du fichier cité dans un message (noms d'onglets, en-têtes, WBS, libellés, valeurs) passe
-    par le masqueur (menaces M-3 et M-13).
+    par le masqueur (menaces M-3 et M-13), comme le nom du fichier (SPEC-0001 CA-66). Les refus d'archive,
+    de format, de dimensions et de formules sont des ClasseurRefuse neutres, que l'appelant préfixe du rôle
+    de la source (SPEC-0001 CA-68). `fichier_source` reste le nom réel du fichier (donnée embarquée).
     """
-    classeur = ouvrir(contenu, fichier)
+    source = fichier
+    fichier = masqueur.masquer(fichier)
+    classeur = ouvrir(contenu)
     onglet = feuille(classeur, ONGLET)
     if onglet is None:
         onglets = ", ".join(masqueur.masquer(o) for o in classeur.sheetnames)
@@ -80,9 +84,7 @@ def lire_planif(
             f"{fichier} : onglet « {ONGLET} » absent ; onglets présents : "
             f"{onglets or '(aucun)'}."
         )
-    en_tete, manquantes = lire_en_tete(
-        ligne_en_tete(onglet, fichier), COLONNES, fichier
-    )
+    en_tete, manquantes = lire_en_tete(ligne_en_tete(onglet), COLONNES)
     if manquantes:
         presentes = ", ".join(masqueur.masquer(c) for c in en_tete.presentes)
         raise ErreurBloquante(
@@ -93,7 +95,7 @@ def lire_planif(
     groupes: dict[str, str] = {}
     feuilles: list[tuple[str, dict[str, Brut]]] = []
     for numero, ligne in enumerate(lignes_donnees(onglet, en_tete), start=2):
-        controler_formules(ligne, numero, en_tete, fichier)
+        controler_formules(ligne, numero, en_tete)
         cellules = valeurs(ligne, en_tete)
         brut_wbs = cellules[WBS]
         if isinstance(brut_wbs, int | float) and not isinstance(brut_wbs, bool):
@@ -147,6 +149,6 @@ def lire_planif(
             )
         retenues.append(ligne_planif)
     return LecturePlanif(
-        PlanifSansSaisie(fichier_source=fichier, nombre=len(retenues), lignes=retenues),
+        PlanifSansSaisie(fichier_source=source, nombre=len(retenues), lignes=retenues),
         non_convertibles,
     )

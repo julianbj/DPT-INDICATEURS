@@ -212,7 +212,7 @@ modele.badge : null | { libelle, couleur }                         (var(--cdv-n)
 modele.indication ; modele.mention_cumul_partiel
 modele.tuiles   : { projets, total_jh, jh_interne, jh_at, nouveautes, etudes, etudes_jh ("X JH"), inactifs, planif }  (textes)
 modele.libelles : { nouveautes }                                   (« Nouveautés — Septembre 2026 » | « Nouveautés »)
-modele.couleurs : { inactifs, planif }                             ('var(--status-critical)' si non nul, null sinon)
+modele.couleurs : { inactifs, planif }                             ('var(--tuile-alerte)' si non nul, null sinon ; SPEC-0006 CA-57)
 modele.panneaux : { nouveautes, etudes, inactifs, planif }         (null = fermé)
   nouveautes : { titre, message, groupes: [{ libelle, fond, lignes: [{ cle, code, projet, rattachement, objet_cout, jh, depliable, deplie, collaborateurs }] }] }
   etudes     : { titre, message, alerte, mois: [AAAA-MM], lignes: [{ cle, libelle, rattachement, jh, objet_cout, depliable, deplie, alerte, collaborateurs }] }
@@ -268,7 +268,8 @@ modele.filtres.periode (mois de l'année de référence), modele.filtres.pole
 modele.indication ; modele.mention_cumul_partiel
 modele.tuiles   : { consomme_suivi, budget_total, prevision, ecart, hors_socle }   (textes ; « — » sans base ; écart signé « + »)
 modele.libelles : { prevision }                                ('Prévision au rythme (M/12 mois)' | 'Prévision (1/12 du budget annuel)')
-modele.couleurs : { ecart }                                    ('var(--status-critical)' | 'var(--delta-good)' | null)
+modele.couleurs : { ecart }                                    ('var(--ecart-defavorable)' | 'var(--ecart-favorable)' | null)
+  (même paire pour les couleurs des colonnes d'écart de `modele.tableau` ; SPEC-0007, révision du 2026-11-24)
 modele.consomme_prevision : { lignes: [{ poste_obc, libelle, consomme, prevision: n | null, couleur }] }
 modele.projection : { message: null | texte, indication, mention_mois_non_publies: null | texte, legende: [4 textes],
                       piles: [{ poste_obc, libelle, total, segments: [{ libelle, valeur, couleur, infobulle }] (4) }] }

@@ -13,6 +13,7 @@ const { visibles, contenantTexte, cliquer } = require('./faux_dom');
 const { FICHIER_AFFICHAGE } = require('./outils');
 const {
   MESSAGE_ECHEC,
+  MESSAGE_COPIE_IMPOSSIBLE,
   MESSAGE_ILLISIBLE,
   DUREE_MESSAGE_MS,
   monterPage,
@@ -92,6 +93,21 @@ test('toBlob qui rend null ou écriture du classeur en erreur : vue et graphique
   // Après l'échec, un export qui réussit fonctionne de nouveau.
   page.env.createObjectURLLeve = false;
   await exporterExcel(page, v, 'detail');
+});
+
+// SPEC-0010 CA-47
+test('« Copier » quand l’image ne peut être produite : « L’export a échoué. », même si le presse-papiers refuse ; aucun téléchargement', async () => {
+  for (const presse of ['disponible', 'refus']) {
+    const page = monterJeu({ presse });
+    const v = allerA(page.document, 'departement');
+    page.env.toBlobNull = true;
+    const carte = exportable(v, 'evolution');
+    const { nouveaux } = await exportEnEchec(page, boutonExport(carte, 'copier'));
+    assert.equal(nouveaux.length, 0, `${presse} : aucun fichier`);
+    assert.equal(page.env.telechargements.length, 0, `${presse} : aucun téléchargement`);
+    assert.ok(contenantTexte(carte, MESSAGE_ECHEC).length > 0, `${presse} : « L’export a échoué. »`);
+    assert.equal(contenantTexte(carte, MESSAGE_COPIE_IMPOSSIBLE).length, 0, `${presse} : pas « Copie impossible… »`);
+  }
 });
 
 // SPEC-0010 CA-39

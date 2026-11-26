@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 from fabriques import Execution, Jeu, construire
 from fabriques_presentation import fichiers, lancer_presentation, nom_presentation
-from fabriques_site import jeu_mois_non_publie
+from fabriques_site import POLE_MOIS, equipe, jeu_mois_non_publie, saisie_mois
 
 from indicateurs import publique
 from indicateurs.modele import LigneFaits
@@ -33,7 +33,9 @@ from indicateurs.publique import TablePublique
 NON_PUBLIE = "2026-09"
 MOIS_DEMANDE = "2026-08"
 EN_ECHEC = "Contrôle d'absence des mois non publiés en échec"
-NON_GENEREE = "Présentation non générée."
+# Révision du 2026-11-24 (conclusion unique) : tout message d'arrêt se termine par cette phrase.
+NON_GENEREE = "Aucune présentation n'est écrite."
+ANCIENNE_CONCLUSION = "résentation non générée"
 
 type Faussage = Callable[[Sequence[LigneFaits], TablePublique], TablePublique]
 
@@ -86,8 +88,17 @@ def _assert_arret(
     assert fichiers(sortie) == {}, sorted(fichiers(sortie))
     erreur = execution.erreur
     assert EN_ECHEC in erreur, erreur
-    assert NON_GENEREE in erreur, erreur
+    ligne = _ligne_en_echec(erreur)
+    assert ligne.endswith(NON_GENEREE), ligne
+    assert ANCIENNE_CONCLUSION not in erreur, erreur
     return erreur
+
+
+def _ligne_en_echec(erreur: str) -> str:
+    lignes = [lg for lg in erreur.splitlines() if EN_ECHEC in lg]
+    assert len(lignes) == 1, erreur
+    assert lignes[0].startswith("Erreur : "), lignes[0]
+    return lignes[0].rstrip()
 
 
 # SPEC-0011 CA-47
@@ -203,4 +214,60 @@ def test_recalcul_independant_de_publique_mois_non_publies(
     assert fichiers(sortie) == {}, sorted(fichiers(sortie))
     assert EN_ECHEC in execution.erreur, execution.erreur
     assert NON_PUBLIE in execution.erreur, execution.erreur
-    assert NON_GENEREE in execution.erreur, execution.erreur
+    assert _ligne_en_echec(execution.erreur).endswith(NON_GENEREE), execution.erreur
+
+
+def _garder_et_omettre(mois: set[str]) -> Faussage:
+    """Double de CA-47 : garde les lignes publiques des `mois` (seuil 2) et les omet de `mois_non_publies`."""
+
+    def faussage(table: Sequence[LigneFaits], composee: TablePublique) -> TablePublique:
+        ajoutees = [
+            lg for lg in COMPOSER_PUBLIQUE(table, 2).lignes if lg.annee_mois in mois
+        ]
+        assert {lg.annee_mois for lg in ajoutees} == mois, (
+            "le jeu ne produit pas ces mois au seuil 2"
+        )
+        return replace(
+            composee,
+            lignes=[*composee.lignes, *ajoutees],
+            mois_non_publies=[m for m in composee.mois_non_publies if m not in mois],
+        )
+
+    return faussage
+
+
+# SPEC-0011 CA-49
+def test_deux_mois_en_cause_cites_tries_dans_le_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jeu = jeu_mois_non_publie()
+    a, b, _ = equipe(3)
+    jeu.saisies += [
+        saisie_mois(a, "2026-07", pole=POLE_MOIS, jh_interne=1.0),
+        saisie_mois(b, "2026-07", pole=POLE_MOIS, jh_interne=1.0),
+    ]
+    rendues = _fausser_composition(
+        monkeypatch, _garder_et_omettre({"2026-07", NON_PUBLIE})
+    )
+
+    execution, sortie = _lancer(tmp_path, jeu)
+
+    erreur = _assert_arret(execution, sortie, rendues)
+    assert "2026-07, 2026-09" in _ligne_en_echec(erreur), erreur
+
+
+# SPEC-0011 CA-50
+def test_controle_d_absence_avant_la_verification_du_mois_demande(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rendues = _fausser_composition(monkeypatch, _garder_et_omettre({NON_PUBLIE}))
+    chemins = construire(jeu_mois_non_publie(), tmp_path / "sources")
+    sortie = tmp_path / "sortie_test"
+
+    execution = lancer_presentation(chemins, sortie, mois=NON_PUBLIE)
+
+    assert rendues
+    assert execution.code != 0
+    assert fichiers(sortie) == {}
+    assert EN_ECHEC in execution.erreur, execution.erreur
+    assert "n'est pas publié dans la version publique" not in execution.erreur

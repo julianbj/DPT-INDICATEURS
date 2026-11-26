@@ -469,6 +469,8 @@ test('pôle jamais publié : « Mon équipe » n’affiche que le message, l’e
   allerA(document, 'mon_equipe');
   const equipe = vue(document, 'mon_equipe');
   assert.ok(contientMessage(equipe, NON_DIFFUSEE), norm(texte(equipe)));
+  // Révision du 2026-11-24 : apostrophe typographique U+2019 dans « l’équipe ».
+  assert.ok(equipe.textContent.includes('Les indicateurs de l’équipe ne sont pas diffusés'), equipe.textContent);
   for (const selecteur of ['select', '[data-filtre]', '[data-tuile]', 'canvas', 'table', 'tr', 'button[data-perimetre]']) {
     assert.equal(visibles(equipe, selecteur).length, 0, `aucun élément ${selecteur}`);
   }

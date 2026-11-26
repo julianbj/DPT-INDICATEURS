@@ -43,6 +43,7 @@ from fabriques_site import (
     ecrire_exceptions,
     fichiers,
     jeu,
+    lancer_site,
     saisie_mois,
 )
 from test_spec_0003_scan import correspondances_neutralisees
@@ -339,12 +340,22 @@ def test_liste_d_exceptions_invalide_arrete_avant_tout_scan(tmp_path: Path) -> N
     sortie = tmp_path / "sortie_test"
 
     execution = lancer_individuel(chemins, sortie, tous=True)
+    generer = lancer_site(chemins, tmp_path / "sortie_pages")
 
     assert execution.code != 0
     assert fichiers(sortie) == {}
     assert contient_entier_isole(execution.erreur, 2), execution.erreur
     for interdit in ("jean", "dupont"):
         assert interdit not in execution.tout.casefold(), interdit
+    # Révision du 2026-11-24 : message de `generer` (SPEC-0003 CA-51) dont la conclusion « Aucune page n'est
+    # écrite. » est remplacée par « Aucun export individuel écrit. ».
+    page = "Aucune page n'est écrite."
+    lignes_generer = [
+        lg for lg in generer.erreur.splitlines() if lg.startswith("Erreur")
+    ]
+    assert lignes_generer and page in lignes_generer[-1], generer.erreur
+    assert _ligne_erreur(execution) == lignes_generer[-1].replace(page, AUCUN_EXPORT)
+    assert "Aucune page" not in execution.erreur
 
 
 # SPEC-0012 CA-36

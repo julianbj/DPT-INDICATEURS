@@ -25,10 +25,12 @@ const {
   boutonExport,
   cliquerExport,
   exporterImage,
+  exporterExcel,
+  filtrer,
   serialiserVisible,
   empreinteGraphique,
 } = require('./exports_outils');
-const { monterJeu, GRAPHIQUES } = require('./exports_jeu');
+const { monterJeu, GRAPHIQUES, ALPHA } = require('./exports_jeu');
 
 function messageAffiche(racine, message) {
   return contenantTexte(racine, message).length > 0;
@@ -226,6 +228,45 @@ test('page nominative : la mention « NOMINATIF — usage interne » est dessin�
     assert.equal(png.largeur, 800);
   }
   assert.deepEqual(publique.env.textesDessines.filter((t) => t.texte.includes('NOMINATIF')), [], 'aucun dessin de la mention en page publique');
+});
+
+// SPEC-0010 CA-50
+test('page en thème sombre : toute image exportée a les couleurs de texte et de grille du thème clair, légendes personnalisées comprises', async () => {
+  const clair = couleursThemeClair();
+  const page = monterJeu({ theme: SOMBRE });
+  let personnalisees = 0;
+  for (const nomVue of ['departement', 'cdv', 'projet', 'obc', 'collaborateur', 'prestataire']) {
+    const v = allerA(page.document, nomVue);
+    if (nomVue === 'collaborateur') filtrer(v, 'collaborateur', ALPHA.id_collaborateur);
+    for (const [id] of GRAPHIQUES[nomVue]) {
+      const affiche = page.graphiques.graphique(id);
+      if (!affiche) continue;
+      const etiquettes = affiche.options?.plugins?.legend?.labels;
+      const personnalisee = typeof etiquettes?.generateLabels === 'function';
+      const { png } = await exporterImage(page, v, id);
+      const rendu = png.graphiques.at(-1);
+      assert.ok(rendu, `${nomVue}/${id} : un graphique rendu dans l’image`);
+      if (personnalisee && rendu.couleurs.textes.length > 0) personnalisees += 1;
+      for (const c of rendu.couleurs.textes) assert.equal(c, clair.texte, `${nomVue}/${id} : texte du thème clair`);
+      for (const c of rendu.couleurs.grilles) assert.equal(c, clair.grille, `${nomVue}/${id} : grille du thème clair`);
+    }
+  }
+  assert.ok(personnalisees > 0, 'précondition : au moins une légende produite par un generateLabels personnalisé');
+});
+
+// SPEC-0010 CA-51
+test('le code d’affichage n’écrit pas « NOMINATIF » en capitales ; la page nominative porte NOMINATIF dans l’image, l’Excel et le nom des fichiers', async () => {
+  const code = fs.readFileSync(FICHIER_AFFICHAGE, 'utf8');
+  assert.doesNotMatch(code, /NOMINATIF/, 'mot construit à l’exécution (décision n° 18)');
+
+  const page = monterJeu();
+  const v = allerA(page.document, 'departement');
+  const image = await exporterImage(page, v, 'evolution');
+  assert.ok(image.png.textes.some((t) => t.texte.includes(MENTION_NOMINATIF)), 'mention dans l’image');
+  assert.ok(image.telechargement.nom.endsWith('_NOMINATIF.png'), image.telechargement.nom);
+  const excel = await exporterExcel(page, v, 'detail');
+  assert.equal(excel.classeur.valeurs[0][0], MENTION_NOMINATIF, 'première ligne de l’Excel');
+  assert.ok(excel.telechargement.nom.endsWith('_NOMINATIF.xlsx'), excel.telechargement.nom);
 });
 
 // ECR-001 RN-7

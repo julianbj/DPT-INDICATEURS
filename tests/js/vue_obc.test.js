@@ -10,8 +10,9 @@ const { affichage, moteur, ligne, lignePublique, donnees, jh, lireNombre, META }
 const DISPONIBLE_CUMUL = 'Disponible uniquement en vue cumulée (sélectionnez « Tous les mois » pour l’afficher).';
 const INDISPONIBLE = 'Projection indisponible : aucun mois de données.';
 const MENTION_NON_PUBLIES = 'Les mois non publiés comptent comme des mois sans saisie dans la prévision, les écarts et la projection.';
-const CRITIQUE = 'var(--status-critical)';
-const FAVORABLE = 'var(--delta-good)';
+// Révision du 2026-11-24 (SPEC-0007 CA-7, CA-8, CA-21, CA-41) : couleurs d'écart propres, définies par thème.
+const CRITIQUE = 'var(--ecart-defavorable)';
+const FAVORABLE = 'var(--ecart-favorable)';
 const HORS_SOCLE = 'Hors Socle';
 
 /** Texte comparable : espaces réduites, apostrophe typographique ramenée à « ' », signe moins U+2212 ramené à « - ». */
@@ -222,7 +223,7 @@ test('jeu OBC en cumul : Consommé (objets suivis) 84,0, Budget 180,0, Prévisio
 });
 
 // SPEC-0007 CA-8
-test('jeu OBC en septembre : « Prévision (1/12 du budget annuel) » 15,0 et Écart « +5,0 » en couleur critique', () => {
+test('jeu OBC en septembre : « Prévision (1/12 du budget annuel) » 15,0 et Écart « +5,0 » en couleur d’écart défavorable', () => {
   const m = modele(JEU, { periode: '2026-09' });
   assert.equal(norm(m.libelles.prevision), 'Prévision (1/12 du budget annuel)');
   assert.equal(norm(m.tuiles.prevision), norm(jh(15)));
@@ -365,12 +366,24 @@ test('un poste budgété sans ligne : 0,0 consommé, Prévision au prorata, Éca
 });
 
 // SPEC-0007 CA-21
-test('un écart nul s’affiche « +0,0 » favorable ; un écart de 2,5 JH, « +2,5 » critique', () => {
-  const postes = [budgete('NUL', 12, 0), budgete('PLUS', 12, 0)];
-  const m = modele([O('NUL', { jh_interne: 9 }), O('PLUS', { jh_interne: 11.5 })], {}, { postes });
+test('un écart nul, de 0,04 JH ou de −0,04 JH s’affiche « +0,0 » favorable ; un écart de 2,5 JH, « +2,5 » défavorable', () => {
+  const postes = [budgete('NUL', 12, 0), budgete('PLUS', 12, 0), budgete('PRESQUE', 12, 0), budgete('MOINS', 12, 0)];
+  const table = [
+    O('NUL', { jh_interne: 9 }),
+    O('PLUS', { jh_interne: 11.5 }),
+    O('PRESQUE', { jh_interne: 9.04 }),
+    O('MOINS', { jh_interne: 8.96 }),
+  ];
+  const m = modele(table, {}, { postes });
   const nul = ligneTableau(m, 'NUL');
   assert.equal(norm(nul.cellules[9]), '+0,0');
   assert.equal(nul.couleurs[9], FAVORABLE);
+  // Révision du 2026-11-23 : signe et couleur décidés sur la valeur affichée (jamais « −0,0 »).
+  for (const poste of ['PRESQUE', 'MOINS']) {
+    const l = ligneTableau(m, poste);
+    assert.equal(l.cellules[9], '+0,0', `${poste} : « +0,0 », sans signe moins`);
+    assert.equal(l.couleurs[9], FAVORABLE, poste);
+  }
   const plus = ligneTableau(m, 'PLUS');
   assert.equal(norm(plus.cellules[9]), '+2,5');
   assert.equal(plus.couleurs[9], CRITIQUE);

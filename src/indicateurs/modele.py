@@ -171,6 +171,9 @@ class Rapport:
     lignes_avec_etude: int = 0
     avertissements: list[str] = field(default_factory=list)
     """Avertissements non bloquants, déjà masqués, dans l'ordre où ils sont apparus."""
+    fichiers_affiches: dict[str, str] = field(default_factory=dict)
+    """Nom du fichier retenu de chaque source (clés de `sources`), tel qu'affiché par le rapport : passé
+    par le masqueur (SPEC-0001 CA-66) ; `sources[cle].chemin` garde le nom réel."""
 
 
 @dataclass(frozen=True)

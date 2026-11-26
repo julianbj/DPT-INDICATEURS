@@ -16,6 +16,14 @@ DOSSIERS_SOURCES: dict[str, str] = {
 }
 """Clé de la source → dossier, à la racine des sources."""
 
+ROLES: dict[str, str] = {
+    "charges": "fichier de charges",
+    "planif": "fichier planif",
+    "budget_obc": "fichier budget",
+}
+"""Clé de la source → rôle, seule désignation des messages neutres (SPEC-0001 section 7, CA-68) : un
+message émis avant que les noms des collaborateurs soient connus ne cite jamais le nom réel d'un fichier."""
+
 ECART_DATES_PROCHES = 300
 """Secondes : deux exports aussi proches dans un même dossier sont signalés."""
 
@@ -38,25 +46,33 @@ def empreinte(contenu: bytes) -> str:
     return hashlib.sha256(contenu).hexdigest()
 
 
-def lire_octets(chemin: Path) -> bytes:
-    """Contenu du fichier, lu une seule fois et borné à `TAILLE_FICHIER_MAX` octets."""
+def lire_octets(chemin: Path, role: str) -> bytes:
+    """Contenu du fichier, lu une seule fois et borné à `TAILLE_FICHIER_MAX` octets.
+
+    La taille est contrôlée avant toute lecture (SPEC-0001 CA-63) : un fichier trop gros n'est jamais
+    chargé. La lecture reste bornée, au cas où le fichier grossirait entre le contrôle et la lecture.
+    Message neutre : la source est nommée par son rôle (CA-68).
+    """
+    trop_gros = ErreurBloquante(
+        f"{role} : taille supérieure au maximum de "
+        f"{TAILLE_FICHIER_MAX // 1_000_000} Mo ; fichier non lu."
+    )
+    if chemin.stat().st_size > TAILLE_FICHIER_MAX:
+        raise trop_gros
     with chemin.open("rb") as flux:
         contenu = flux.read(TAILLE_FICHIER_MAX + 1)
     if len(contenu) > TAILLE_FICHIER_MAX:
-        raise ErreurBloquante(
-            f"{chemin.name} : taille supérieure au maximum de "
-            f"{TAILLE_FICHIER_MAX // 1_000_000} Mo ; fichier non lu."
-        )
+        raise trop_gros
     return contenu
 
 
-def date_modification(mtime: float, fichier: str) -> datetime:
+def date_modification(mtime: float, role: str) -> datetime:
     """Date de modification locale ; arrêt si elle n'est pas représentable (au-delà de l'an 9999…)."""
     try:
         return datetime.fromtimestamp(mtime, tz=UTC).astimezone()
     except (OverflowError, OSError, ValueError) as exc:
         raise ErreurBloquante(
-            f"{fichier} : date de modification hors de la plage des dates représentables "
+            f"{role} : date de modification hors de la plage des dates représentables "
             f"({type(exc).__name__}) ; corriger la date du fichier."
         ) from exc
 
@@ -74,9 +90,13 @@ def _candidats(dossier: Path) -> list[tuple[float, Path]]:
 
 
 def selectionner_dossier(
-    dossier: Path, maintenant: datetime, avertir: Callable[[str], None]
+    dossier: Path, role: str, maintenant: datetime, avertir: Callable[[str], None]
 ) -> SourceLue:
-    """Le `.xlsx` le plus récemment modifié du dossier, avec ses avertissements et son contenu."""
+    """Le `.xlsx` le plus récemment modifié du dossier, avec ses avertissements et son contenu.
+
+    Les avertissements et erreurs nomment la source par son `role`, jamais par un nom de fichier
+    (SPEC-0001 CA-5, CA-54, CA-63, CA-68) ; le dossier, dont le nom est fixé par l'outil, reste cité.
+    """
     if not dossier.is_dir():
         raise ErreurBloquante(f"Dossier source absent : {dossier.name} ({dossier}).")
     candidats = _candidats(dossier)
@@ -86,24 +106,23 @@ def selectionner_dossier(
         )
     # Le plus récent ; à date égale, le nom départage, pour un choix reproductible.
     mtime, retenu = max(candidats, key=lambda c: (c[0], c[1].name))
-    voisins = sorted(
-        c.name
-        for t, c in candidats
-        if c != retenu and abs(t - mtime) <= ECART_DATES_PROCHES
+    voisins = sum(
+        1 for t, c in candidats if c != retenu and abs(t - mtime) <= ECART_DATES_PROCHES
     )
     if voisins:
         avertir(
-            f"{dossier.name} : {', '.join(voisins)} modifié(s) à {ECART_DATES_PROCHES} secondes ou "
-            f"moins de {retenu.name} ; le plus récent, {retenu.name}, est retenu."
+            f"{role} : {voisins} autre(s) fichier(s) .xlsx du dossier {dossier.name} modifié(s) à "
+            f"{ECART_DATES_PROCHES} secondes ou moins du fichier retenu ; le plus récent reste "
+            "retenu."
         )
-    modification = date_modification(mtime, retenu.name)
+    modification = date_modification(mtime, role)
     if modification > maintenant:
         avertir(
-            f"{dossier.name} : la date de modification de {retenu.name} "
+            f"{role} : la date de modification du fichier retenu "
             f"({modification:%Y-%m-%d %H:%M}) est postérieure à l'heure d'exécution ; "
             "il reste retenu."
         )
-    contenu = lire_octets(retenu)
+    contenu = lire_octets(retenu, role)
     return SourceLue(SourceRetenue(retenu, modification, empreinte(contenu)), contenu)
 
 
@@ -112,6 +131,6 @@ def selectionner(
 ) -> dict[str, SourceLue]:
     """Fichier retenu et contenu pour chacune des trois sources (clés de `DOSSIERS_SOURCES`)."""
     return {
-        cle: selectionner_dossier(racine / dossier, maintenant, avertir)
+        cle: selectionner_dossier(racine / dossier, ROLES[cle], maintenant, avertir)
         for cle, dossier in DOSSIERS_SOURCES.items()
     }

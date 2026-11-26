@@ -6,7 +6,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { visibles, texte, cliquer, saisir } = require('./faux_dom');
+const { visibles, texte, cliquer, saisir, contenantTexte } = require('./faux_dom');
 const {
   allerA,
   exportable,
@@ -99,6 +99,21 @@ test('la carte de la projection OBC n’affiche aucun bouton tant que le graphiq
   filtrer(v, 'periode', '');
   boutonExport(exportable(v, 'projection'), 'telecharger');
   boutonExport(exportable(v, 'projection'), 'copier');
+});
+
+// SPEC-0010 CA-52
+test('Vue OBC, mois choisi : la carte « Projection à l’année » affiche son message sans « Télécharger » ni « Copier » ; en cumul, les deux reviennent', () => {
+  const page = monterJeu();
+  const v = allerA(page.document, 'obc');
+  filtrer(v, 'periode', '2026-09');
+  const cartes = v.querySelectorAll('[data-exportable="projection"]');
+  const visiblesBoutons = cartes.flatMap((c) => visibles(c, 'button[data-export]'));
+  assert.deepEqual(visiblesBoutons, [], 'aucun bouton visible sur la carte de projection');
+  assert.ok(contenantTexte(v, 'Disponible uniquement en vue cumulée').length > 0, 'message de la carte affiché');
+  filtrer(v, 'periode', '');
+  const carte = exportable(v, 'projection');
+  assert.equal(visibles(carte, 'button[data-export="telecharger"]').length, 1);
+  assert.equal(visibles(carte, 'button[data-export="copier"]').length, 1);
 });
 
 // SPEC-0010 CA-2

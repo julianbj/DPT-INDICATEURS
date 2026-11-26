@@ -14,6 +14,7 @@ from indicateurs import regles
 from indicateurs.bascules import RegleBascule
 from indicateurs.classeurs import (
     Brut,
+    ClasseurRefuse,
     brut_affiche,
     controler_formules,
     est_blanc,
@@ -148,36 +149,39 @@ class _Lignes:
     lues: int
     vides: int
     non_vides: list[LigneBrute]
+    manquantes: list[str]
+    """Colonnes attendues absentes de l'en-tête (`ID` et `Nom` exceptées : leur absence arrête avant)."""
+    presentes: list[str]
+    """En-têtes présents, non masqués : à ne citer qu'à travers le masqueur (CA-65)."""
 
 
-def _lire_lignes(fichier: str, contenu: bytes) -> _Lignes:
-    """Lignes de données lues, lignes vides et lignes non vides (colonnes lues seulement).
+def _lire_lignes(contenu: bytes) -> _Lignes:
+    """Lignes de données lues, lignes vides et lignes non vides (colonnes lues présentes seulement).
 
     Lues et vides sont deux dénombrements indépendants (lignes parcourues, lignes écartées comme vides) :
     le contrôle « lignes table = lues − vides − Générique » (SPEC-0001 CA-41) ne se réduit pas à une
     identité.
+
+    Les noms des collaborateurs ne sont pas encore connus : tout refus émis ici est neutre
+    (ClasseurRefuse, SPEC-0001 section 7, CA-8, CA-9, CA-68), sans nom d'onglet ni d'en-tête réel. Une
+    colonne manquante autre que `ID` et `Nom` n'arrête pas ici : les lignes sont lues pour connaître les
+    noms, et le message, qui cite les colonnes présentes masquées, est émis par `lire_charges` (CA-65).
     """
-    classeur = ouvrir(contenu, fichier)
+    classeur = ouvrir(contenu)
     onglet = feuille(classeur, ONGLET)
     if onglet is None:
-        raise ErreurBloquante(
-            f"{fichier} : onglet « {ONGLET} » absent ; onglets présents : "
-            f"{', '.join(classeur.sheetnames) or '(aucun)'}."
-        )
-    en_tete, manquantes = lire_en_tete(
-        ligne_en_tete(onglet, fichier), COLONNES, fichier
-    )
-    if manquantes:
-        raise ErreurBloquante(
-            f"{fichier}, onglet « {ONGLET} » : colonne(s) manquante(s) : {', '.join(manquantes)} ; "
-            f"colonnes présentes : {', '.join(en_tete.presentes) or '(aucune)'}."
+        raise ClasseurRefuse(f"onglet attendu « {ONGLET} » absent ; classeur non lu.")
+    en_tete, manquantes = lire_en_tete(ligne_en_tete(onglet), COLONNES)
+    if ID in manquantes or NOM in manquantes:
+        raise ClasseurRefuse(
+            f"onglet « {ONGLET} » : colonne(s) attendue(s) manquante(s) : {', '.join(manquantes)}."
         )
     lues = 0
     vides = 0
     non_vides: list[LigneBrute] = []
     for numero, ligne in enumerate(lignes_donnees(onglet, en_tete), start=2):
         lues += 1
-        controler_formules(ligne, numero, en_tete, fichier)
+        controler_formules(ligne, numero, en_tete)
         # Une ligne est vide quand toutes ses cellules **lues** sont vides ou blanches : les colonnes non
         # lues ne sont pas examinées (CA-7 : une colonne en trop remplie ne rend pas une ligne non vide).
         cellules = valeurs(ligne, en_tete)
@@ -185,7 +189,7 @@ def _lire_lignes(fichier: str, contenu: bytes) -> _Lignes:
             vides += 1
             continue
         non_vides.append(LigneBrute(numero, cellules))
-    return _Lignes(lues, vides, non_vides)
+    return _Lignes(lues, vides, non_vides, manquantes, en_tete.presentes)
 
 
 def _appliquer_bascule(
@@ -242,14 +246,25 @@ def lire_charges(
     regles_bascule: Sequence[RegleBascule],
     avertir: Callable[[str], None],
 ) -> LectureCharges:
-    """Table de faits et compteurs de lecture du fichier de charges (contrôles non compris)."""
-    lecture = _lire_lignes(fichier, contenu)
+    """Table de faits et compteurs de lecture du fichier de charges (contrôles non compris).
+
+    `fichier` est le nom du fichier retenu : il n'est cité, masqué, qu'une fois les noms connus (CA-66).
+    Les refus émis avant sont des ClasseurRefuse neutres, que l'appelant préfixe du rôle de la source.
+    """
+    lecture = _lire_lignes(contenu)
     non_vides = lecture.non_vides
     masqueur = Masqueur(
         noms=(texte(b.cellules[NOM]) for b in non_vides),
         identifiants=(texte(b.cellules[ID]) for b in non_vides),
     )
-    conv = _Convertisseur(fichier, masqueur)
+    designation = masqueur.masquer(fichier)
+    if lecture.manquantes:
+        presentes = ", ".join(masqueur.masquer(c) for c in lecture.presentes)
+        raise ErreurBloquante(
+            f"{designation}, onglet « {ONGLET} » : colonne(s) manquante(s) : "
+            f"{', '.join(lecture.manquantes)} ; colonnes présentes : {presentes or '(aucune)'}."
+        )
+    conv = _Convertisseur(designation, masqueur)
     table: list[LigneFaits] = []
     reclassees: dict[int, int] = defaultdict(int)
     lignes_generique = 0

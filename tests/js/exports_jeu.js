@@ -117,7 +117,8 @@ const GRAPHIQUES = {
   ],
   cdv: [
     ['jh_par_cdv', 'JH par CDV'],
-    ['repartition_cdv', 'Répartition des JH entre les 9 CDV'],
+    // Révision du 2026-11-24 (SPEC-0005 CA-44, SPEC-0010 section 1) : titre sans nombre de CDV.
+    ['repartition_cdv', 'Répartition des JH entre les CDV numérotées'],
     ['focus_cdv8', 'Focus CDV 8'],
     ['evolution_cdv', 'Évolution des CDV'],
   ],

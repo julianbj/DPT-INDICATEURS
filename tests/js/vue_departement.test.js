@@ -104,6 +104,10 @@ test('le périmètre de regroupements ne s’applique qu’au graphique par regr
     assert.deepEqual(m.tuiles, tous.tuiles);
     assert.deepEqual(m.groupes, tous.groupes);
   }
+  // Révision du 2026-11-23/24 : « CDV numérotées » retient toute ligne de `cdv` non vide, CDV 10 comprise.
+  const avecDix = [...table, CDV(10, 'Dix', { jh_interne: 2 })];
+  assert.deepEqual(modele(avecDix, { perimetre: 'cdv' }).parents.barres.map((b) => b.parent).sort(), ['10 - Dix', '3 - Trois']);
+  assert.deepEqual(modele(avecDix, { perimetre: 'hors_cdv' }).parents.barres.map((b) => b.parent), ['PIN-1 Instance']);
 });
 
 // --- Tuiles ----------------------------------------------------------------------------------------

@@ -16,6 +16,7 @@ from fabriques import (
     produire,
     sans_trace_python,
 )
+
 from indicateurs.modele import LigneBudget
 
 

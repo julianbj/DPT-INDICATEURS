@@ -181,11 +181,25 @@ test('le nom de la feuille est le titre tronqué à 31 caractères, sans \\ / ? 
   assert.equal(classeur.nomFeuille, 'Détail par regroupement (Parent)'.slice(0, 31));
 
   ({ classeur } = await exporterExcel(collaborateur, vCol, 'panneau-3'));
-  const sans = (t) => t.replace(/[\\/?*[\]:]/g, '');
-  const admis = [sans(titre).slice(0, 31), sans(titre.slice(0, 31))];
-  assert.ok(admis.includes(classeur.nomFeuille), `nom de feuille « ${classeur.nomFeuille} » ∈ ${JSON.stringify(admis)}`);
+  // Révision du 2026-11-23 : caractères interdits retirés, PUIS troncature à 31, puis apostrophes de bord retirées.
+  const regle = (t) => t.replace(/[\\/?*[\]:]/g, '').slice(0, 31).replace(/^'+|'+$/g, '') || 'Feuille1';
+  assert.notEqual(regle(titre), titre.slice(0, 31).replace(/[\\/?*[\]:]/g, ''), 'précondition : l’ordre des opérations change le résultat');
+  assert.equal(classeur.nomFeuille, regle(titre));
   assert.doesNotMatch(classeur.nomFeuille, /[\\/?*[\]:]/);
   assert.ok(classeur.nomFeuille.length <= 31);
+
+  // Exemple de la spec : un titre de 31 caractères qui contient « / » donne un nom de 30 caractères, sans « / ».
+  const libelle31 = 'Autres activités/hors projet ab';
+  assert.equal(libelle31.length, 31);
+  const table31 = TABLE.map((l) => (l.categorie === 'Autres activités' ? { ...l, categorie: libelle31, rang_categorie: 3 } : l));
+  const page31 = monterJeu({ table: table31 });
+  const v31 = allerA(page31.document, 'collaborateur');
+  filtrer(v31, 'collaborateur', ALPHA.id_collaborateur);
+  cliquer(visibles(v31, '[data-categorie="3"]')[0]);
+  const titre31 = norm(texte(visibles(v31, '[data-panneau="3"] h2, [data-panneau="3"] h3, [data-panneau="3"] h4')[0]));
+  ({ classeur } = await exporterExcel(page31, v31, 'panneau-3'));
+  assert.equal(classeur.nomFeuille, regle(titre31));
+  if (titre31 === libelle31) assert.equal(classeur.nomFeuille.length, 30);
 });
 
 // SPEC-0010 CA-33

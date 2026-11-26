@@ -65,9 +65,12 @@ def lire_budget(
 ) -> list[LigneBudget]:
     """Budget interne, AT et total par objet de coût ; la ligne de total n'est qu'un contrôle.
 
-    Les en-têtes cités dans un message passent par le masqueur, comme les valeurs (menace M-3).
+    Le nom du fichier et les en-têtes cités dans un message passent par le masqueur, comme les valeurs
+    (menace M-3, SPEC-0001 CA-64, CA-66). Les refus d'archive, de format, de dimensions et de formules
+    sont des ClasseurRefuse neutres, que l'appelant préfixe du rôle de la source (CA-68).
     """
-    classeur = ouvrir(contenu, fichier)
+    fichier = masqueur.masquer(fichier)
+    classeur = ouvrir(contenu)
     if len(classeur.sheetnames) != 1:
         raise ErreurBloquante(
             f"{fichier} : le budget OBC doit avoir exactement un onglet ; il en a "
@@ -78,9 +81,7 @@ def lire_budget(
         raise ErreurBloquante(
             f"{fichier} : l'onglet unique n'est pas une feuille de calcul."
         )
-    en_tete, manquantes = lire_en_tete(
-        ligne_en_tete(onglet, fichier), COLONNES, fichier
-    )
+    en_tete, manquantes = lire_en_tete(ligne_en_tete(onglet), COLONNES)
     if manquantes:
         presentes = ", ".join(masqueur.masquer(c) for c in en_tete.presentes)
         raise ErreurBloquante(
@@ -90,7 +91,7 @@ def lire_budget(
     budget: dict[str, LigneBudget] = {}
     totaux_annonces: list[float] = []
     for numero, ligne in enumerate(lignes_donnees(onglet, en_tete), start=2):
-        controler_formules(ligne, numero, en_tete, fichier)
+        controler_formules(ligne, numero, en_tete)
         cellules = valeurs(ligne, en_tete)
         if all(est_blanc(v) for v in cellules.values()):
             continue

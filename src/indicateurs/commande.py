@@ -14,7 +14,7 @@ from typing import TextIO
 
 from indicateurs import ligne_commande, livrables
 from indicateurs.generation import generer
-from indicateurs.masquage import nombre, visible
+from indicateurs.masquage import MARQUEUR, nombre, visible
 from indicateurs.modele import ErreurBloquante, Rapport
 
 _LIBELLES_SOURCES = {
@@ -49,7 +49,8 @@ def ecrire_rapport(rapport: Rapport, sortie: TextIO) -> None:
     lignes: list[str] = ["Rapport de génération", "", "Sources retenues"]
     for cle, source in rapport.sources.items():
         lignes.append(
-            f"  {_LIBELLES_SOURCES.get(cle, cle)} : {source.chemin.name}, modifié le "
+            f"  {_LIBELLES_SOURCES.get(cle, cle)} : "
+            f"{rapport.fichiers_affiches.get(cle, MARQUEUR)}, modifié le "
             f"{source.date_modification:%Y-%m-%d}, SHA-256 {source.sha256}"
         )
     lignes.append(f"  table des bascules : SHA-256 {rapport.sha256_bascules}")

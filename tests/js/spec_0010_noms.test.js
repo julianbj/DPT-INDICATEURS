@@ -81,10 +81,10 @@ test('un filtre à sa valeur initiale et le terme de recherche ne figurent pas d
   const complet = `details-des-projets_${normaliserNom(LONG)}`;
   assert.ok(complet.length > 100 && /[a-z]/.test(complet[99]) && /[a-z]/.test(complet[100]), 'précondition : coupure au milieu d’un mot');
 
-  // Vue CDV : regroupements « CDV (1-9) » est la valeur initiale.
+  // Vue CDV : regroupements « CDV numérotées » est la valeur initiale.
   let page = monterJeu();
   let v = allerA(page.document, 'cdv');
-  assert.equal(visibles(v, 'button[data-regroupements="cdv"][aria-pressed="true"]').length, 1, 'précondition : « CDV (1-9) » à l’état initial');
+  assert.equal(visibles(v, 'button[data-regroupements="cdv"][aria-pressed="true"]').length, 1, 'précondition : « CDV numérotées » à l’état initial');
   assert.equal(visibles(v, 'button[data-regroupements="tous"]').length, 1);
   assert.equal(visibles(allerA(page.document, 'projet'), 'input[data-recherche]').length, 1);
   v = allerA(page.document, 'cdv');
@@ -109,7 +109,22 @@ test('un filtre à sa valeur initiale et le terme de recherche ne figurent pas d
     const m = /^(.*)_2026-11-19_NOMINATIF\.png$/.exec(telechargement.nom);
     assert.ok(m, `${id} : date, suffixe et extension entiers (« ${telechargement.nom} »)`);
     assert.ok(m[1].length <= 100, `${id} : <titre>_<filtres> de ${m[1].length} caractères`);
+    assert.doesNotMatch(m[1], /[-_]$/, `${id} : partie tronquée sans « - » ni « _ » final`);
   }
+
+  // Révision du 2026-11-23 : le centième caractère est un « - » ; il est retiré après la troncature.
+  const LONG_TIRET = `${'x'.repeat(79)} suite du libellé`;
+  const avecTiret = [
+    ...TABLE,
+    ligne({ parent: LONG_TIRET, groupe_activite: 'PIN', regroupement_departement: 'PIN', ordre_regroupement: 20, ordre_parent: 26, ...projet('P26-402', 'Tiret', 'PRARCH', { ...ALPHA, annee_mois: '2026-09', pole: P, jh_interne: 1 }) }),
+  ];
+  const pageTiret = monterJeu({ table: avecTiret });
+  const vTiret = allerA(pageTiret.document, 'projet');
+  filtrer(vTiret, 'cdv', LONG_TIRET);
+  const completTiret = `details-des-projets_${normaliserNom(LONG_TIRET)}`;
+  assert.equal(completTiret[99], '-', 'précondition : centième caractère « - »');
+  const nomTiret = (await exporterExcel(pageTiret, vTiret, 'detail')).telechargement.nom;
+  assert.equal(nomTiret, `${completTiret.slice(0, 99)}_2026-11-19_NOMINATIF.xlsx`);
 });
 
 // SPEC-0010 CA-37
@@ -144,7 +159,8 @@ test('M-30 : un libellé de filtre fait de caractères non latins ou de symboles
   filtrer(v, 'pole', '+++');
   cliquer(visibles(v, 'button[data-perimetre="cdv"]')[0]);
   const entre = (await exporterExcel(page, v, 'detail')).telechargement.nom;
-  assert.equal(entre, 'detail-par-regroupement-parent_septembre-2026_cdv-1-9_2026-11-19_NOMINATIF.xlsx');
+  // Révision du 2026-11-24 : l'option s'intitule « CDV numérotées », libellé normalisé `cdv-numerotees`.
+  assert.equal(entre, 'detail-par-regroupement-parent_septembre-2026_cdv-numerotees_2026-11-19_NOMINATIF.xlsx');
   for (const nom of [seulExcel, seulImage, entre]) sansDoubleSeparateur(nom);
 });
 
@@ -161,6 +177,6 @@ test('M-30 (b) : Vue Collaborateur, collaborateur fictif choisi : tout fichier e
   assert.equal((await exporterExcel(page, v, 'detail')).telechargement.nom, 'detail-par-regroupement-parent_fictif-alpha_2026-11-19_NOMINATIF.xlsx');
   filtrer(v, 'periode', '2026-09');
   assert.equal((await exporterExcel(page, v, 'detail')).telechargement.nom, 'detail-par-regroupement-parent_fictif-alpha_septembre-2026_2026-11-19_NOMINATIF.xlsx');
-  // Vue Prestataire : la vue n'a pas de « prestataire choisi » (ECR-007) ; seul le suffixe y est vérifiable (CA-32).
-  // La seconde moitié de CA-46 n'est pas testable telle qu'elle est écrite : défaut de la spec signalé.
+  // Révision du 2026-11-23 : CA-46 est limité à la Vue Collaborateur ; la Vue Prestataire, sans prestataire choisi
+  // (ECR-007), n'est pas concernée et son suffixe relève de CA-32.
 });

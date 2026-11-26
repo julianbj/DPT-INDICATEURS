@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 from pathlib import Path
 
-import indicateurs.regles as regles
 import pytest
 from fabriques import (
     DUPONT,
@@ -21,6 +20,8 @@ from fabriques import (
     regle,
     saisie,
 )
+
+import indicateurs.regles as regles
 from indicateurs.modele import CompteBascule, LigneFaits
 
 

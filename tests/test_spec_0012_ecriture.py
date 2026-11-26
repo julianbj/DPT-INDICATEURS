@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from fabriques import Cellule, Execution
+from fabriques import Cellule
 from fabriques_individuel import (
     A1,
     A2,
@@ -316,16 +316,16 @@ def test_echec_simule_de_l_archive_sans_temporaire_ni_archive_partielle(
     assert visees == [Path(nom_archive()).name], (
         "archive écrite par un temporaire renommé"
     )
-    assert execution.code != 0
+    # Révision du 2026-11-23 : code 1 ; il ne reste ni archive de ce mois (l'ancienne a été supprimée au début
+    # de la boucle), ni archive partielle, ni temporaire.
+    assert execution.code == 1, execution.erreur
     apres = fichiers(sortie)
-    attendus = {*NOMS_INTERNES.values(), nom_correspondance(), nom_archive()}
+    attendus = {*NOMS_INTERNES.values(), nom_correspondance()}
     assert set(apres) <= attendus, (
-        f"temporaire restant : {sorted(set(apres) - attendus)}"
+        f"fichier inattendu : {sorted(set(apres) - attendus)}"
     )
-    # Section 8 : l'archive précédente du mois est supprimée au début de la boucle ; elle ne peut donc qu'être
-    # absente, ou intacte (lecture littérale de CA-48) — jamais remplacée par une archive partielle.
-    if nom_archive() in apres:
-        assert apres[nom_archive()] == anciens[nom_archive()]
+    assert nom_archive() not in apres
+    assert anciens[nom_archive()] not in apres.values()
 
 
 # SPEC-0012 CA-48 (M-42) et cas limite « Table de faits sans titulaire »
@@ -371,12 +371,10 @@ def test_interruption_ne_laisse_aucun_temporaire(
         lambda destination: KeyboardInterrupt(),
     )
 
-    try:
-        execution: Execution | None = lancer_individuel(chemins, sortie, tous=True)
-    except KeyboardInterrupt:
-        execution = None
+    # Révision du 2026-11-23 : l'interruption n'est pas interceptée, elle se propage hors de la commande.
+    with pytest.raises(KeyboardInterrupt):
+        lancer_individuel(chemins, sortie, tous=True)
 
     assert visees, "le double n'a pas été appelé"
-    assert execution is None or execution.code != 0
     restants = sorted(p.name for p in (sortie / "individuel").iterdir())
     assert restants == [], f"fichiers restants dans individuel/ : {restants}"

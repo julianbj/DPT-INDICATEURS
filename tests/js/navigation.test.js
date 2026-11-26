@@ -146,6 +146,14 @@ test('ouverture avec des données décodées : Vue Département, filtres à leur
   assert.equal(tuile(document, 'total_jh'), jh(18));
 });
 
+// SPEC-0004 CA-38
+test('boutons Regroupements de la Vue Département : « Tous », « CDV numérotées », « Hors CDV », sans « 1-9 »', () => {
+  const { document } = monter();
+  const boutons = visibles(vue(document), 'button[data-perimetre]');
+  assert.deepEqual(boutons.map((b) => norm(texte(b))), ['Tous', 'CDV numérotées', 'Hors CDV']);
+  for (const b of boutons) assert.doesNotMatch(texte(b), /1-9/);
+});
+
 // ECR-001 RN-2
 test('cliquer l’entrée de navigation active ne change rien ; elle reste l’entrée active', () => {
   const { document } = monter();

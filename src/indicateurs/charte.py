@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from indicateurs.modele import ErreurBloquante
-from indicateurs.presentation_donnees import arrondi_js
+from indicateurs.presentation_donnees import CONCLUSION, arrondi_js
 from indicateurs.regles import GROUPE_CDV, GROUPES_ACTIVITE
 
 _VARIABLE = re.compile(r"(--[a-z0-9-]+)\s*:\s*([^;]+);")
@@ -59,8 +59,8 @@ class Charte:
 
 def _illisible(nom: str) -> ErreurBloquante:
     return ErreurBloquante(
-        f"Charte graphique : la variable {nom} de la feuille de style du site est absente ou illisible ; "
-        "présentation non générée."
+        f"Charte graphique : la variable {nom} de la feuille de style du site est absente ou "
+        f"illisible. {CONCLUSION}"
     )
 
 
@@ -90,7 +90,7 @@ def lire_charte(feuille: Path) -> Charte:
         texte = feuille.read_text(encoding="utf-8")
     except OSError, UnicodeDecodeError:
         raise ErreurBloquante(
-            "Charte graphique : feuille de style du site illisible ; présentation non générée."
+            f"Charte graphique : feuille de style du site illisible. {CONCLUSION}"
         ) from None
     variables: dict[str, str] = {}
     for nom, valeur in _VARIABLE.findall(texte):

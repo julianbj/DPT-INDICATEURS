@@ -58,11 +58,16 @@ LONGUEUR_NOM_MAX = 100
 NOM_VIDE = "collaborateur"
 
 AUCUN_EXPORT = "Aucun export individuel écrit."
-INDIQUEZ = "Indiquez --collaborateur <identifiant> ou --tous."
-INCONNU = "Collaborateur inconnu : aucun fichier écrit."
-REFUS_PRESTATAIRE = (
-    "Les prestataires n'ont pas d'export individuel : aucun fichier écrit."
+"""Conclusion de tout refus et de tout arrêt sans fichier écrit (SPEC-0012 section 1, CA-55)."""
+INCOMPLET = "Export individuel incomplet : voir le rapport."
+"""Conclusion d'un arrêt après au moins un fichier individuel écrit, rapport affiché (CA-57)."""
+INDIQUEZ = f"Indiquez --collaborateur <identifiant> ou --tous. {AUCUN_EXPORT}"
+INCONNU = f"Collaborateur inconnu. {AUCUN_EXPORT}"
+AMBIGU = (
+    "Identifiant ambigu (plusieurs identifiants de la table ne diffèrent que par la casse ou les "
+    f"espaces). {AUCUN_EXPORT}"
 )
+REFUS_PRESTATAIRE = f"Les prestataires n'ont pas d'export individuel. {AUCUN_EXPORT}"
 STATUT_ECRIT = "écrit"
 ENTETE_CORRESPONDANCE = ("identifiant", "nom affiché", "fichier", "statut", "sha256")
 
@@ -197,19 +202,32 @@ class Preparation:
     neutralisees: set[tuple[str, str]] = field(default_factory=set)
 
 
-def _choisir(
+def cle_identifiant(identifiant: str) -> str:
+    """Forme de comparaison d'un identifiant saisi : sans casse ni espaces (y compris insécables)."""
+    return "".join(identifiant.split()).casefold()
+
+
+def choisir(
     collaborateur: str | None,
-    titulaires_table: Mapping[str, Titulaire],
+    titulaires_table: Mapping[str, object],
     prestataires: set[str],
 ) -> list[str]:
-    """Titulaires à traiter ; refus sans citer l'identifiant reçu (L3)."""
+    """Titulaires à traiter ; refus sans citer l'identifiant reçu (L3).
+
+    L'identifiant reçu est comparé sans tenir compte de la casse ni des espaces ; deux identifiants de la
+    table qui ne diffèrent que par là rendent la demande ambiguë (refus).
+    """
     if collaborateur is None:
         return list(titulaires_table)
-    if collaborateur in prestataires:
+    cle = cle_identifiant(collaborateur)
+    if any(cle_identifiant(p) == cle for p in prestataires):
         raise ErreurBloquante(REFUS_PRESTATAIRE)
-    if collaborateur not in titulaires_table:
+    trouves = [ident for ident in titulaires_table if cle_identifiant(ident) == cle]
+    if len(trouves) > 1:
+        raise ErreurBloquante(AMBIGU)
+    if not trouves:
         raise ErreurBloquante(INCONNU)
-    return [collaborateur]
+    return trouves
 
 
 def preparer(
@@ -223,7 +241,7 @@ def preparer(
     resultat = generer(racine, bascules, maintenant=maintenant, avertir=avertir)
     table = resultat.table
     titulaires_table, prestataires = titulaires(table)
-    choisis = _choisir(collaborateur, titulaires_table, prestataires)
+    choisis = choisir(collaborateur, titulaires_table, prestataires)
     # Même composition publique contrôlée que les pages (SRV-006, liste d'exceptions comprise).
     publiee = livrables.composer_publique_controlee(resultat, racine)
     partie = embarque.partie_publique(publiee.composee)
@@ -367,10 +385,16 @@ def produire(
     tous: bool,
     maintenant: datetime,
     erreur: TextIO,
+    bilan: Bilan | None = None,
 ) -> Bilan:
-    """Boucle des titulaires, puis, avec `--tous`, fichier de correspondance et archive."""
+    """Boucle des titulaires, puis, avec `--tous`, fichier de correspondance et archive.
+
+    `bilan`, s'il est fourni, est tenu à jour au fil de la boucle : après une erreur qui l'interrompt, il dit
+    encore combien de fichiers ont été écrits (SPEC-0012 CA-56, CA-57).
+    """
     dossier = sortie / DOSSIER
-    bilan = Bilan(dossier)
+    if bilan is None:
+        bilan = Bilan(dossier)
     chemin_archive = dossier / nom_archive(preparation.mois)
     chemin_correspondance = dossier / nom_correspondance(preparation.mois)
     if tous:
@@ -381,8 +405,9 @@ def produire(
     lignes: list[list[str]] = []
     for ident in preparation.choisis:
         nom_fichier = preparation.noms[ident]
-        bilan.traites += 1
         texte = composer_page(preparation, ident)
+        # Compté une fois sa page composée : une erreur qui interrompt la boucle ne le compte pas.
+        bilan.traites += 1
         statut, empreinte = STATUT_ECRIT, ""
         try:
             scanner_page(preparation, ident, texte)
@@ -510,38 +535,54 @@ def main(
             lieux.racine, lieux.bascules, instant, avertir, collaborateur
         )
     except ErreurBloquante as exc:
-        erreur.write(f"Erreur : {visible(str(exc))}\n")
+        # Conclusion unique (SPEC-0012 section 1, CA-7, CA-35, CA-55) : les messages repris de `generer`
+        # la reçoivent à la place de la leur.
+        erreur.write(
+            f"Erreur : {visible(livrables.conclure(str(exc), AUCUN_EXPORT))}\n"
+        )
         return 1
     except OSError as exc:
         # Lecture d'une entrée (sources, site, liste d'exceptions, bascules) : aucun de ces chemins n'est
-        # nominatif, il est cité comme dans les autres commandes ; message sans trace d'exécution.
+        # nominatif, il est cité comme dans les autres commandes ; message sans trace d'exécution (CA-54).
         erreur.write(
             f"Erreur : accès impossible à {visible(str(exc.filename or 'un fichier'))} "
-            f"({type(exc).__name__}).\n"
+            f"({type(exc).__name__}). {AUCUN_EXPORT}\n"
         )
         return 1
-    try:
-        bilan = produire(preparation, lieux.sortie, tous, instant, erreur)
-    except ErreurBloquante as exc:
-        erreur.write(f"Erreur : {visible(str(exc))}\n")
-        return 1
-    except OSError as exc:
-        # Accès au disque refusé ou interrompu : message sans trace d'exécution ni texte de l'OSError, qui
-        # pourrait contenir le chemin d'un fichier individuel (M-40).
-        erreur.write(
-            f"Erreur : accès impossible au disque ({_code(exc)}) ; voir le dossier de sortie "
-            f"{visible(str(lieux.sortie / DOSSIER))}.\n"
-        )
-        return 1
-    sortie.write(
-        "\n".join(
-            visible(ligne)
-            for ligne in lignes_rapport(
-                preparation, bilan, list(preparation.meta.mois_non_publies)
+
+    def rapport(bilan: Bilan) -> None:
+        sortie.write(
+            "\n".join(
+                visible(ligne)
+                for ligne in lignes_rapport(
+                    preparation, bilan, list(preparation.meta.mois_non_publies)
+                )
             )
+            + "\n"
         )
-        + "\n"
-    )
+
+    bilan = Bilan(lieux.sortie / DOSSIER)
+    try:
+        produire(preparation, lieux.sortie, tous, instant, erreur, bilan)
+    except (ErreurBloquante, OSError) as exc:
+        if isinstance(exc, OSError):
+            # Accès au disque refusé ou interrompu : message sans trace d'exécution ni texte de l'OSError, qui
+            # pourrait contenir le chemin d'un fichier individuel (M-40).
+            message = (
+                f"accès impossible au disque ({_code(exc)}) ; voir le dossier de sortie "
+                f"{lieux.sortie / DOSSIER}."
+            )
+        else:
+            message = str(exc)
+        if bilan.ecrits:
+            # Au moins un fichier écrit : le rapport, compteurs à jour, puis la conclusion « incomplet » (CA-57).
+            rapport(bilan)
+            conclusion = INCOMPLET
+        else:
+            conclusion = AUCUN_EXPORT  # CA-56
+        erreur.write(f"Erreur : {visible(livrables.conclure(message, conclusion))}\n")
+        return 1
+    rapport(bilan)
     return 1 if bilan.echecs or bilan.erreur_lot else 0
 
 

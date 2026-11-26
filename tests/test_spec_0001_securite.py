@@ -159,8 +159,10 @@ def test_taille_decompressee_excessive_arrete_avant_lecture(chemins: Chemins) ->
 
     execution = lancer(chemins)
 
+    # Révision du 2026-11-24 (messages neutres) : la source est nommée par son rôle, jamais par son fichier.
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.tout
     assert re.search(r"(?<!\d)(210|200)", execution.erreur)  # 210 Mo, ou 200 Mio
     assert sans_trace_python(execution.tout)
 
@@ -179,7 +181,8 @@ def test_taux_de_compression_excessif_arrete_avant_lecture(chemins: Chemins) -> 
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_BUDGET in execution.erreur
+    assert "fichier budget" in execution.erreur
+    assert NOM_BUDGET not in execution.tout
     assert re.search(r"(?<!\d)(30|28)", execution.erreur)  # 30 Mo, ou 28,6 Mio
     assert sans_trace_python(execution.tout)
 
@@ -199,7 +202,8 @@ def test_fichier_qui_n_est_pas_un_classeur_valide(
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.tout
     assert sans_trace_python(execution.tout)
 
 
@@ -219,7 +223,8 @@ def test_point_d_entree_reel_sans_trace_d_execution(chemins: Chemins) -> None:
     )
 
     assert termine.returncode != 0
-    assert NOM_CHARGES in termine.stderr
+    assert "fichier de charges" in termine.stderr
+    assert NOM_CHARGES not in termine.stdout + termine.stderr
     assert sans_trace_python(termine.stdout + termine.stderr)
 
 
@@ -232,7 +237,8 @@ def test_formule_dans_une_colonne_lue_des_charges(tmp_path: Path) -> None:
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_CHARGES in execution.erreur
+    assert "fichier de charges" in execution.erreur
+    assert NOM_CHARGES not in execution.tout
     assert contient_entier_isole(execution.erreur, 7)
     assert "Nb JH interne" in execution.erreur
 
@@ -249,7 +255,8 @@ def test_formule_dans_une_colonne_lue_du_budget(chemins: Chemins) -> None:
     execution = lancer(chemins)
 
     assert execution.code != 0
-    assert NOM_BUDGET in execution.erreur
+    assert "fichier budget" in execution.erreur
+    assert NOM_BUDGET not in execution.tout
     assert contient_entier_isole(execution.erreur, 3)
     assert "JH INT" in execution.erreur
 

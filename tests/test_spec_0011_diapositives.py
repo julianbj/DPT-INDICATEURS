@@ -160,6 +160,123 @@ def test_tableau_obc_postes_puis_projets_hors_socle(complet_09: Produite) -> Non
     assert re.search(r"\d", poste[1]), "consommé du poste hors socle absent"
 
 
+def _jeu_postes(
+    consommes: dict[str, float],
+) -> list[dict[str, Cellule]]:
+    """Septembre 2026 : trois collaborateurs ; une ligne par objet de coût, plus un projet hors socle (2 JH)."""
+    a, b, c = EQUIPE
+    qui = [a, b, c]
+    saisies = [
+        ligne(qui[i % 3], "2026-09", objet=objet, interne=jh)
+        for i, (objet, jh) in enumerate(consommes.items())
+    ]
+    saisies.append(
+        ligne(
+            c,
+            "2026-09",
+            parent="PIN-1 Instance",
+            activite="P26-501 Projet Pe",
+            objet="P26-501",
+            interne=2.0,
+        )
+    )
+    return saisies
+
+
+def _categories_des_graphiques(diapositive: Diapositive) -> set[str]:
+    return {
+        categorie
+        for graphique in diapositive.graphiques()
+        for serie in graphique.series
+        for categorie in serie.categories
+    }
+
+
+# SPEC-0011 CA-22
+def test_tableau_obc_postes_non_budgetes_par_consomme_decroissant(
+    tmp_path: Path,
+) -> None:
+    # Révision du 2026-11-23/24 : ARCURB (budgété) 1, ISGOVE (budgété) 3, OPESEC (non budgété) 2 : ordre
+    # ISGOVE, OPESEC, ARCURB ; OPESEC a « — » en Budget et Écart et ne figure pas dans le graphique.
+    produite = produire_presentation(
+        tmp_path,
+        jeu_ppt(_jeu_postes({"ARCURB": 1.0, "ISGOVE": 3.0, "OPESEC": 2.0})),
+        mois="2026-09",
+    )
+    diapositive = produite.pptx.diapositive(5)
+    rangees = _tableau_obc(diapositive)
+    premieres = [r[0] for r in rangees]
+    section = premieres.index("Projets hors socle")
+    assert premieres[1:section] == ["ISGOVE", "OPESEC", "ARCURB"], rangees
+    opesec = rangees[premieres.index("OPESEC")]
+    assert opesec[2] == "—" and opesec[3] == "—", opesec
+    assert re.search(r"2,0", opesec[1]), opesec
+    assert rangees[premieres.index("ISGOVE")][2] != "—"
+    assert len(rangees) > section + 1, "ligne du poste hors socle absente"
+    categories = _categories_des_graphiques(diapositive)
+    assert "OPESEC" not in categories, categories
+    assert {"ARCURB", "ISGOVE"} <= categories, categories
+
+
+# SPEC-0011 CA-53
+def test_tableau_obc_a_consomme_egal_trie_par_libelle(tmp_path: Path) -> None:
+    budget: list[tuple[Cellule, Cellule, Cellule]] = [
+        ("ZETA", "120 JH", None),
+        ("BETA", "120 JH", None),
+    ]
+    produite = produire_presentation(
+        tmp_path,
+        jeu_ppt(
+            _jeu_postes({"ZETA": 10.0, "ALPHA": 10.0, "BETA": 10.0}), budget=budget
+        ),
+        mois="2026-09",
+    )
+    rangees = _tableau_obc(produite.pptx.diapositive(5))
+    premieres = [r[0] for r in rangees]
+    section = premieres.index("Projets hors socle")
+    assert premieres[1:section] == ["ALPHA", "BETA", "ZETA"], rangees
+
+
+# SPEC-0011 CA-51
+def test_signe_moins_typographique_et_espace_fine_insecable(tmp_path: Path) -> None:
+    # Septembre isolé, budget ARCURB 120 JH et ISGOVE 60 JH : prévision du mois 10,0 et 5,0. ARCURB consommé
+    # 5,0 → écart −5,0 ; ISGOVE consommé 4,96 → écart −0,04, écrit « +0,0 ».
+    produite = produire_presentation(
+        tmp_path / "ecarts",
+        jeu_ppt(_jeu_postes({"ARCURB": 5.0, "ISGOVE": 4.96})),
+        mois="2026-09",
+    )
+    rangees = _tableau_obc(produite.pptx.diapositive(5))
+    par_poste = {r[0]: r for r in rangees}
+    assert par_poste["ARCURB"][3] == "−5,0", par_poste["ARCURB"]
+    assert par_poste["ISGOVE"][3] == "+0,0", par_poste["ISGOVE"]
+    texte = "\n".join(d.texte + "\n" + d.notes for d in produite.pptx.diapositives)
+    assert not re.search(r"(?<![\w\d])-\d", texte), (
+        "trait d'union employé comme signe moins"
+    )
+    assert "−0,0" not in texte
+
+    # Total de 1 234,5 JH : séparateur de milliers U+202F.
+    a, b, c = EQUIPE
+    gros = [
+        ligne(a, "2026-09", interne=1000.0),
+        ligne(b, "2026-09", interne=200.0),
+        ligne(c, "2026-09", interne=34.5),
+    ]
+    total = produire_presentation(tmp_path / "total", jeu_ppt(gros), mois="2026-09")
+    titre = total.pptx.diapositive(1)
+    chiffre = titre.chiffre_cle("Total JH (département)")
+    assert "1 234,5" in chiffre, repr(
+        chiffre
+    )  # texte normalisé : l'espace y est ramenée à « »
+    # `normaliser` remplace U+202F : le séparateur est vérifié sur le texte brut des segments `a:t`.
+    from fabriques_presentation import NS
+
+    brut = [t.text or "" for t in titre.racine.iter(f"{{{NS['a']}}}t")]
+    assert any("1 234,5" in t for t in brut), [t for t in brut if "234" in t]
+    assert not any(re.search(r"1[  ]234,5", t) for t in brut), brut
+
+
 # SPEC-0011 CA-23
 def test_pied_de_page_des_diapositives_2_a_5(complet_09: Produite) -> None:
     pied = f"Source : export Sciforma · Septembre 2026 · {GENERE_LE}"
@@ -304,7 +421,8 @@ def test_projet_hors_socle_et_prarch_compte_dans_les_deux_parts(tmp_path: Path) 
     nombre, consomme = _projets(diapositive)
     assert _parts(nombre) == {"Hors Socle": 1.0, "PRARCH": 1.0}
     assert _parts(consomme) == pytest.approx({"Hors Socle": 10.0, "PRARCH": 5.0})
-    assert _premier_entier(diapositive.chiffre_cle("Projets actifs")) == 1
+    # Révision du 2026-11-24 : le chiffre clé s'intitule « Projets distincts ».
+    assert _premier_entier(diapositive.chiffre_cle("Projets distincts")) == 1
 
 
 # SPEC-0011 CA-41

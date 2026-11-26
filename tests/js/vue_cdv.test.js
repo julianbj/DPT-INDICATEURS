@@ -133,7 +133,7 @@ test('les filtres Période et Pôle OGUR proposent les mêmes options, dans le m
 });
 
 // SPEC-0005 CA-2
-test('état initial : Ensemble des activités, CDV (1-9), tous les mois, tous les pôles ; blocs de CDV seuls, repliés', () => {
+test('état initial : Ensemble des activités, CDV numérotées, tous les mois, tous les pôles ; blocs de CDV seuls, repliés', () => {
   const { etatInitialCdv } = affichage();
   const etat = etatInitialCdv();
   assert.equal(etat.periode, null);

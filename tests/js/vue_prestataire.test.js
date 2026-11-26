@@ -108,7 +108,7 @@ test('filtres Période et Pôle OGUR identiques à ceux de la Vue Département ;
 });
 
 // SPEC-0009 CA-5
-test('mois, pôle et « CDV (1-9) » : tout porte sur les lignes de prestataire filtrées ; l’évolution garde tous les mois', () => {
+test('mois, pôle et « CDV numérotées » : tout porte sur les lignes de prestataire filtrées ; l’évolution garde tous les mois', () => {
   const table = [
     CDV(3, { ...PRESTA('p1'), ...PROJET('P26-104'), annee_mois: '2026-09', pole: P, jh_interne: 0, jh_at: 4 }),
     CDV(3, { ...PRESTA('p1'), ...PROJET('P26-104'), annee_mois: '2026-08', pole: P, jh_interne: 0, jh_at: 2 }),
@@ -399,7 +399,7 @@ test('croisement trié par part décroissante (avant arrondi), puis Total JH ; p
 });
 
 // SPEC-0009 CA-22
-test('croisement : un projet sous deux Parents a une ligne « plusieurs » ; « CDV (1-9) » écarte ses lignes hors CDV ; jamais d’Activités projets terminés', () => {
+test('croisement : un projet sous deux Parents a une ligne « plusieurs » ; « CDV numérotées » écarte ses lignes hors CDV ; jamais d’Activités projets terminés', () => {
   const table = [
     CDV(2, { ...PRESTA('p1'), ...PROJET('P26-210'), jh_at: 2, jh_interne: 0 }),
     CDV(5, { ...INTERNE(), ...PROJET('P26-210'), jh_interne: 2 }),

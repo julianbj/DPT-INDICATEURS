@@ -288,6 +288,9 @@ def test_aucune_vue_non_livree_dans_les_pages(pages: Pages) -> None:
     for vue in ("Vue Collaborateur", "Vue Prestataire"):
         assert vue not in statique_public, vue
         assert vue not in donnees_publiques, vue
+        # Révision du 2026-11-23 : le code d'affichage de ces vues, commun aux deux pages, est présent dans la
+        # page publique (zone de code où le scan ne cherche que noms complets et identifiants).
+        assert vue in pages.html_public, vue
 
 
 # SPEC-0003 CA-38

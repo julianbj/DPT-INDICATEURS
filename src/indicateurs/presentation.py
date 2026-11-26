@@ -34,7 +34,12 @@ from indicateurs.generation import generer
 from indicateurs.masquage import visible
 from indicateurs.modele import ErreurBloquante, LigneFaits
 from indicateurs.presentation_composition import Contenu, composer
-from indicateurs.presentation_donnees import MOIS_VALIDE, libelle_mois, periode
+from indicateurs.presentation_donnees import (
+    CONCLUSION,
+    MOIS_VALIDE,
+    libelle_mois,
+    periode,
+)
 
 DROITS_FICHIER = 0o644
 """Droits POSIX du fichier écrit, comme les pages (SPEC-0011 section 7)."""
@@ -85,16 +90,16 @@ def _choisir_mois(
     """Le mois présenté ; ErreurBloquante avec le message de la spec s'il est refusé."""
     if demande is None:
         if not mois_publies:
-            raise ErreurBloquante("Aucun mois publié : présentation non générée.")
+            raise ErreurBloquante(f"Aucun mois publié. {CONCLUSION}")
         return mois_publies[-1]
     if demande not in mois_table:
         raise ErreurBloquante(
-            f"Aucune donnée pour {libelle_mois(demande)} : présentation non générée."
+            f"Aucune donnée pour {libelle_mois(demande)}. {CONCLUSION}"
         )
     if demande not in mois_publies:
         raise ErreurBloquante(
-            f"{libelle_mois(demande)} n'est pas publié dans la version publique : "
-            "présentation non générée."
+            f"{libelle_mois(demande)} n'est pas publié dans la version publique. "
+            f"{CONCLUSION}"
         )
     return demande
 
@@ -112,7 +117,7 @@ def controler_absence(
         publiee.mois_non_publies,
         (lg.annee_mois for lg in publiee.composee.lignes),
         destination="lignes publiques transmises à la présentation",
-        conclusion="Présentation non générée.",
+        conclusion=CONCLUSION,
     )
 
 
@@ -168,12 +173,12 @@ def ecrire(chemin: Path, contenu: bytes) -> None:
         nom = type(echec.cause).__name__
         if echec.phase == "ecriture":
             raise ErreurBloquante(
-                f"Écriture impossible dans le dossier de sortie {dossier} ({nom}) ; "
-                "aucun fichier n'est écrit."
+                f"Écriture impossible dans le dossier de sortie {dossier} ({nom}). "
+                f"{CONCLUSION}"
             ) from None
         raise ErreurBloquante(
-            f"Remplacement impossible dans le dossier de sortie {dossier} ({nom}) ; "
-            "aucun fichier n'est écrit, une présentation précédente du même nom est inchangée."
+            f"Remplacement impossible dans le dossier de sortie {dossier} ({nom}) ; une "
+            f"présentation précédente du même nom est inchangée. {CONCLUSION}"
         ) from None
 
 
@@ -222,7 +227,7 @@ def main(
 
     try:
         if demande is not None and not MOIS_VALIDE.fullmatch(demande):
-            raise ErreurBloquante("Mois invalide : attendu AAAA-MM.")
+            raise ErreurBloquante(f"Mois invalide : attendu AAAA-MM. {CONCLUSION}")
         ecrit = preparer(
             racine,
             bascules,
@@ -234,13 +239,15 @@ def main(
         )
         ecrire(ecrit.chemin, ecrit.contenu)
     except ErreurBloquante as exc:
-        erreur.write(f"Erreur : {visible(str(exc))}\n")
+        # Conclusion unique (SPEC-0011 section 1, CA-7, CA-54, CA-56) : les messages propres à la
+        # présentation la portent déjà ; ceux repris de `generer` la reçoivent à la place de la leur.
+        erreur.write(f"Erreur : {visible(livrables.conclure(str(exc), CONCLUSION))}\n")
         return 1
     except OSError as exc:
         # Accès au disque refusé ou interrompu : erreur d'environnement, message sans trace d'exécution.
         erreur.write(
             f"Erreur : accès impossible à {visible(str(exc.filename or 'un fichier'))} "
-            f"({type(exc).__name__}).\n"
+            f"({type(exc).__name__}). {CONCLUSION}\n"
         )
         return 1
     sortie.write("\n".join(visible(ligne) for ligne in lignes_rapport(ecrit)) + "\n")
