@@ -1647,9 +1647,12 @@
       ...referentiel.filter((p) => !p.budgete && !p.hors_socle),
       ...[...mesures.keys()].filter((p) => !connus.has(p)).map((p) => ({ poste_obc: p, libelle: String(p), budgete: false, hors_socle: false })),
     ].filter((p) => !estNul(total(mesure(p.poste_obc))));
+    // Consommés arrondis à 6 décimales avant comparaison, comme en Python (SPEC-0011 CA-53) : un écart d'arrondi
+    // flottant (0,1 + 0,2 contre 0,3) ne doit pas empêcher le départage par libellé.
+    const arrondi6 = (valeur) => Math.round(valeur * 1e6) / 1e6;
     const lignes = [...budgetes, ...nonBudgetes]
       .map(ligneTableau)
-      .sort((a, b) => b.total - a.total || comparerTexte(a.libelle, b.libelle));
+      .sort((a, b) => arrondi6(b.total) - arrondi6(a.total) || comparerTexte(a.libelle, b.libelle));
     const ligneHorsSocle = horsSocle && mesures.has(horsSocle.poste_obc) ? ligneTableau(horsSocle) : null;
     const tableau = {
       alerte: alerteEcart(parPoste.groupes.reduce((s, g) => s + total(g), 0), total(parPoste.total)),
