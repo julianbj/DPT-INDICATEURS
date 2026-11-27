@@ -27,7 +27,7 @@ Les données affichées sont calculées par SRV-011 (moteur d'agrégation) sur l
 | `periode` | Période | mêmes options que la Vue Département ([ECR-002](ECR-002-vue-departement.md)) ; choix unique | oui | choix | valeurs : `annee_mois` distincts (SRV-011) ; reçu par SRV-011 (filtre) | — |
 | `pole` | Pôle OGUR | mêmes options que la Vue Département, version nominative | oui | choix | valeurs : `pole` distincts non vides (SRV-011) ; reçu par SRV-011 (filtre) | — |
 | `perimetre_regroupements` | Regroupements | boutons : Tous, CDV numérotées, Hors CDV ; s'applique à tous les éléments ; « CDV numérotées » retient toute ligne de `cdv` non vide, CDV 10 et au-delà comprises ([SPEC-0009](../specs/0009-vue-prestataire.md) CA-4) | oui | choix | reçu par SRV-011 (filtre sur `cdv` vide ou non) | — |
-| `indication_periode` | — | « Chiffres cumulés sur les N mois disponibles. » ou « Chiffres du mois sélectionné uniquement (l'évolution mensuelle reste sur toute la période). » | oui | affichage | nombre de mois : SRV-011 | — |
+| `indication_periode` | — | « Chiffres cumulés sur les N mois disponibles. » ou « Chiffres du mois sélectionné uniquement (l’évolution mensuelle reste sur toute la période). » | oui | affichage | nombre de mois : SRV-011 | — |
 | `nb_prestataires` | Prestataires distincts | entier | — | affichage | compte des `id_collaborateur` distincts des lignes de prestataire | — |
 | `total_jh` | Total JH | JH, une décimale | — | affichage | somme sur les lignes de prestataire | — |
 | `projets_suivis` | Projets suivis | « N • X JH » | — | affichage | `cle_projet` distinctes et Total JH des lignes de prestataire de `est_projet` vrai | — |
