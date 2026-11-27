@@ -1,6 +1,6 @@
 [project]
 name = "indicateurs"
-version = "0.1.0"
+version = "1.0.0"
 description = "Indicateurs du département d'architecture : règles métier et génération du site statique"
 authors = [
     { name = "julien.beaujoin", email = "julien.beaujoin@free.fr" }
