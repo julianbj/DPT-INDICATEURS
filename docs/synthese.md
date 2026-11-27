@@ -175,7 +175,7 @@ Aucun.
 | [ADR-0005](decisions/0005-test-de-l-affichage-par-faux-dom.md) | Test de l'affichage : fonctions pures et faux DOM écrit à la main, sous `node --test` | accepté | 2026-11-13 | — |
 | [ADR-0006](decisions/0006-mois-non-publies-et-portee-du-scan.md) | Mois non publiés, portée du scan anti-fuite et soustraction d'effectifs | accepté | 2026-11-13 | — |
 | [ADR-0007](decisions/0007-exports.md) | Exports : image et Excel dans le navigateur sans bibliothèque, PowerPoint et export individuel en Python | accepté | 2026-11-17 | — |
-| [ADR-0008](decisions/0008-xlsxwriter-appele-directement-pour-les-classeurs-embarques.md) | XlsxWriter appelé directement pour les classeurs embarqués de la présentation | proposé | 2026-11-26 | — |
+| [ADR-0008](decisions/0008-xlsxwriter-appele-directement-pour-les-classeurs-embarques.md) | XlsxWriter appelé directement pour les classeurs embarqués de la présentation | acceptée | 2026-11-26 | — |
 
 ## Vues d'architecture
 
