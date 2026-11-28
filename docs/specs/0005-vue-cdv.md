@@ -1,7 +1,7 @@
 ---
 id: SPEC-0005
 titre: Vue CDV
-statut: validée
+statut: implémentée
 date: 2026-11-14
 adr:
   - ADR-0002

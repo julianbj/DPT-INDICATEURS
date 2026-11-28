@@ -1,7 +1,7 @@
 ---
 id: SPEC-0010
 titre: Exports image et Excel dans le navigateur
-statut: validée
+statut: implémentée
 date: 2026-11-19
 adr:
   - ADR-0007

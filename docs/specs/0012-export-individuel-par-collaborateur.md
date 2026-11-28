@@ -1,7 +1,7 @@
 ---
 id: SPEC-0012
 titre: Export individuel par collaborateur
-statut: validée
+statut: implémentée
 date: 2026-11-20
 adr:
   - ADR-0007

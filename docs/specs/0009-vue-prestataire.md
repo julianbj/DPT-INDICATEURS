@@ -1,7 +1,7 @@
 ---
 id: SPEC-0009
 titre: Vue Prestataire
-statut: validée
+statut: implémentée
 date: 2026-11-17
 adr:
   - ADR-0002

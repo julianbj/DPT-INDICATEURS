@@ -1,7 +1,7 @@
 ---
 id: SPEC-0011
 titre: Présentation PowerPoint du mois
-statut: validée
+statut: implémentée
 date: 2026-11-19
 adr:
   - ADR-0007

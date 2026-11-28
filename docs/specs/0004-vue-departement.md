@@ -1,7 +1,7 @@
 ---
 id: SPEC-0004
 titre: Vue Département
-statut: validée
+statut: implémentée
 date: 2026-11-13
 adr:
   - ADR-0002

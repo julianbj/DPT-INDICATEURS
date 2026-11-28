@@ -1,7 +1,7 @@
 ---
 id: SPEC-0001
 titre: Lecture des sources et table de faits
-statut: validée
+statut: implémentée
 date: 2026-11-12
 adr:
   - ADR-0002

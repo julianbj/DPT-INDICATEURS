@@ -1,7 +1,7 @@
 ---
 id: SPEC-0003
 titre: Squelette du site et livrables HTML
-statut: validée
+statut: implémentée
 date: 2026-11-13
 adr:
   - ADR-0002

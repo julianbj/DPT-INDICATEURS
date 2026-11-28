@@ -1,7 +1,7 @@
 ---
 id: SPEC-0002
 titre: Indicateurs indépendants des filtres
-statut: validée
+statut: implémentée
 date: 2026-11-12
 adr:
   - ADR-0002

@@ -1,7 +1,7 @@
 ---
 id: SPEC-0008
 titre: Vue Collaborateur
-statut: validée
+statut: implémentée
 date: 2026-11-17
 adr:
   - ADR-0002

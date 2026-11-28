@@ -1,7 +1,7 @@
 ---
 id: SPEC-0007
 titre: Vue OBC (État du consommé par objet de coût)
-statut: validée
+statut: implémentée
 date: 2026-11-17
 adr:
   - ADR-0002
