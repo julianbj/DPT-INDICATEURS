@@ -6,6 +6,7 @@ gitleaks = "8"
 uv = "latest"            # exécute scripts/enf.py (exigences non fonctionnelles) et scripts/synthese.py
 python = "3.15"
 ruff = "0.17"             # version mineure figée : une nouvelle version ne change pas les règles sans toi
+node = "26"              # LTS ; outil de test uniquement (node --test), ni le site ni la génération n'en dépendent (ADR-0002)
 
 [tasks.setup]
 description = "Prépare le dépôt : hooks Git, puis outils mise"
@@ -24,13 +25,37 @@ run = """ruff check --config 'extend-exclude = ["scripts/enf.py", "scripts/synth
 
 [tasks.test]
 description = "pytest (« aucun test trouvé » n'est pas un échec)"
-run = "[ -f pyproject.toml ] || { echo 'Pas de pyproject.toml : aucun test.'; exit 0; }; uv run pytest -q; s=$?; [ $s -eq 0 ] || [ $s -eq 5 ]"
+run = "[ -f pyproject.toml ] || { echo 'Pas de pyproject.toml : aucun test.'; exit 0; }; s=0; uv run pytest -q || s=$?; [ $s -eq 0 ] || [ $s -eq 5 ]"
+
+[tasks."test:js"]
+description = "Tests du moteur d'agrégation JS (node --test, sans npm — ADR-0002) ; aucun test n'est pas un échec"
+run = "[ -d tests/js ] && find tests/js -name '*.test.js' | grep -q . || { echo 'Aucun test JS.'; exit 0; }; node --test tests/js/"
 
 [tasks.types]
 description = "mypy : contrôle de types (hors scripts fournis par le cadre)"
 run = """[ -f pyproject.toml ] || { echo 'Pas de pyproject.toml : aucun type à contrôler.'; exit 0; }; \
 find . -name '*.py' -not -path './scripts/*' -not -path './.venv/*' -not -path './.git/*' | grep -q . || { echo 'Aucun fichier Python : aucun type à contrôler.'; exit 0; }; \
 uv run --quiet --with 'mypy>=2,<3' mypy --exclude '^scripts/(enf|synthese)\\.py$' ."""
+
+[tasks.generer]
+description = "Contrôle les sources (import_charges/, import_planif/, import_OBC/), construit la table de faits et les indicateurs, puis écrit la page nominative et la page publique dans sortie/, tout ou rien ; rapport sans nom (SPEC-0001 à SPEC-0004)"
+run = "uv run python -m indicateurs --racine . --bascules config/bascules_pole.toml"
+
+[tasks.presentation]
+description = "Produit la présentation PowerPoint du mois sur les données publiques, contrôlée par le scan anti-fuite, dans sortie/public/ ; options --mois AAAA-MM (défaut : dernier mois publié) et --cumul (SPEC-0011)"
+run = "uv run python -m indicateurs.presentation --racine . --bascules config/bascules_pole.toml"
+
+[tasks."presentation:apercu"]
+description = "Aperçu textuel de la présentation sur le jeu synthétique des tests (sources fictives dans un dossier temporaire du système, .pptx en mémoire, rien n'est écrit dans le dépôt) : textes, tableaux, graphiques, notes de chaque diapositive et parties du paquet ; options --mois AAAA-MM (défaut 2026-09) et --cumul"
+run = "uv run python tests/apercu_presentation.py"
+
+[tasks.individuel]
+description = "Produit un fichier HTML personnel par collaborateur interne dans sortie/individuel/ (Indicateurs_<nom>_<AAAA-MM>_PERSONNEL.html), contrôlé par le scan anti-fuite ; option obligatoire --collaborateur <identifiant> ou --tous (avec --tous : fichier de correspondance et archive _NOMINATIF, à ne jamais remettre) ; rapport sans nom (SPEC-0012)"
+run = "uv run python -m indicateurs.individuel --racine . --bascules config/bascules_pole.toml"
+
+[tasks."individuel:apercu"]
+description = "Aperçu textuel de la page individuelle d'un titulaire du jeu synthétique des tests (sources fictives dans un dossier temporaire du système, page construite en mémoire, rien n'est écrit dans le dépôt) : titre, en-tête, données embarquées (SPEC-0012 CA-50)"
+run = "uv run python tests/apercu_individuel.py"
 
 [tasks.audit]
 description = "Vulnérabilités connues des dépendances (lancé en CI ; demande un accès réseau)"
@@ -77,5 +102,5 @@ run = "uv run --quiet scripts/synthese.py index"
 
 [tasks.check]
 description = "Définition de « fini » : lint + tests + spécifications + exigences + synthèse + types"
-depends = ["lint", "test", "specs", "enf", "docs", "types"]
+depends = ["lint", "test", "test:js", "specs", "enf", "docs", "types"]
 run = "echo 'check : OK'"

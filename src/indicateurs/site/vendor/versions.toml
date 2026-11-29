@@ -1,0 +1,42 @@
+# Bibliothèques vendorisées (SPEC-0003 section 6, menace M-20).
+# Chaque copie est intégrée telle quelle dans les deux pages ; l'assemblage recalcule son empreinte SHA-256
+# et arrête la génération si elle diffère de celle déclarée ici.
+#
+# Provenance : tarball du registre npm (distribution officielle), dont l'intégrité SHA-512 a été comparée,
+# au téléchargement, à celle que publie le registre (champ `integrite_npm`) ; copie du fichier
+# `chemin_dans_paquet`, sans modification. Version retenue : la dernière de la branche majeure publiée
+# depuis au moins 14 jours au jour du téléchargement (champ `time` du registre).
+#
+# `insere_styles` (menace M-25) : constat fait sur la copie, au téléchargement. Une bibliothèque qui crée un
+# élément <style>, appelle insertRule, utilise adoptedStyleSheets ou pose un attribut `style` par
+# setAttribute insère des feuilles de style ; une bibliothèque qui ne pose ses styles que par le CSSOM
+# (`element.style`) n'en insère pas.
+# - chart.js 4.6.1 : aucune création d'élément <style>, aucun insertRule, adoptedStyleSheets ni CSSStyleSheet ;
+#   setAttribute n'y vise que les attributs `width` et `height` du canvas ; ses styles passent par
+#   `canvas.style.width`, `.style.height`, `.style.setProperty("direction", …)` et `.style[clé]` (CSSOM).
+# - chartjs-plugin-datalabels 2.2.0 : aucun accès au DOM ni aux styles (dessin sur le canvas seulement).
+# Aucune bibliothèque n'insère de feuille de style : `style-src` vaut l'empreinte du bloc <style> du gabarit.
+
+[[bibliotheque]]
+nom = "chart.js"
+fichier = "chart.umd.min.js"
+version = "4.6.1"
+url = "https://registry.npmjs.org/chart.js/-/chart.js-4.6.1.tgz"
+chemin_dans_paquet = "package/dist/chart.umd.min.js"
+integrite_npm = "sha512-hJyniucsFmq//EvXYvJ6c6mahPoI3kaxdjVH8awTaJ/fDNWeSqqqArixMJWkWNN6fcYvPU3HneSANFNYtRi61g=="
+date_publication = 2026-10-22
+date_telechargement = 2026-11-13
+sha256 = "87364cc2b2a76a6684929e7d6b80b18a897794db38400caff1fcf1791c6925d2"
+insere_styles = false
+
+[[bibliotheque]]
+nom = "chartjs-plugin-datalabels"
+fichier = "chartjs-plugin-datalabels.min.js"
+version = "2.2.0"
+url = "https://registry.npmjs.org/chartjs-plugin-datalabels/-/chartjs-plugin-datalabels-2.2.0.tgz"
+chemin_dans_paquet = "package/dist/chartjs-plugin-datalabels.min.js"
+integrite_npm = "sha512-14ZU30lH7n89oq+A4bWaJPnAG8a7ZTk7dKf48YAzMvJjQtjrgg5Dpk9f+LbjCF6bpx3RAGTeL13IXpKQYyRvlw=="
+date_publication = 2022-12-10
+date_telechargement = 2026-11-13
+sha256 = "20c08f3d9c6d2ef76df6d6a6f1127c0013339fe32add24222276c398c6308c38"
+insere_styles = false

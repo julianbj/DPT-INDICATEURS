@@ -1,0 +1,18 @@
+# Exemple versionné de la liste d'exceptions du scan anti-fuite (SPEC-0003 section 7, menaces M-23, M-24).
+#
+# Le vrai fichier est config/exceptions_antifuite.toml : hors dépôt (.gitignore), hors de portée des agents
+# (règle deny et hook protect-donnees.sh). Absent, la liste est vide.
+#
+# Format strict : une seule clé, `mots_exceptes`, liste de chaînes. Chaque entrée est un seul mot fait
+# uniquement de lettres, trois au moins (la casse et les accents sont ignorés). Une entrée ne neutralise que
+# la recherche du mot d'un nom (nom de famille qui est aussi un mot courant) : un nom complet, un
+# identifiant ou un trigramme de prestataire n'est jamais exceptable. Le rapport donne le nombre d'entrées,
+# l'empreinte du fichier et le nombre de correspondances neutralisées, sans jamais citer un mot.
+#
+# Mot « prestataire » : les noms des prestataires sont de la forme « Prestataire, xxx_at_NNNN » ; le mot
+# « prestataire » est donc un mot de nom, et un libellé qui le contient (« Suivi des prestataires » n'est
+# pas concerné, « Suivi prestataire » l'est) arrête la génération. Il peut devoir être ajouté à la liste
+# réelle. Le trigramme `xxx` et l'identifiant restent recherchés : ils ne sont jamais exceptables.
+#
+# Mots manifestement fictifs :
+mots_exceptes = ["zorglubien", "fictivement"]

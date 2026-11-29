@@ -6,7 +6,13 @@ Permet de créer les indicateurs du département d'architecture
 
 Python 3.15 avec uv, ruff, mypy et pytest (ADR-0000).
 
-Briques structurantes : aucune décidée pour l'instant.
+Briques structurantes :
+- Architecture de la refonte : règles métier en Python (openpyxl), table de faits embarquée dans un HTML statique généré par gabarit (bibliothèque standard), moteur d'agrégation JS sans règle métier, Chart.js + chartjs-plugin-datalabels vendorisés et épinglés, tests JS par `node --test` sans npm (ADR-0002).
+- Livrable : un fichier HTML unique et autonome par version, nominative et publique (ADR-0003).
+- Version publique agrégée : petits pôles regroupés (k = 3 par pôle et par mois), scan anti-fuite bloquant par mot entier (ADR-0004).
+- Tests de l'affichage : fonctions pures et faux DOM écrit à la main sous `node --test`, sans npm (ADR-0005).
+- Exports : image et Excel dans le navigateur sans bibliothèque ; présentation PowerPoint (python-pptx, graphiques natifs) et exports individuels en Python, sur données publiques scannées (ADR-0007).
+- XlsxWriter, dépendance directe épinglée, appelé seulement pour les classeurs intégrés aux graphiques de la présentation (options de conversion en formule, lien et nombre désactivées, propriétés fixées) (ADR-0008).
 <!-- Ajoute « brique (ADR-NNNN) » ci-dessus à chaque ADR accepté : runtime, framework web, base de données, sérialisation, erreurs, observabilité. -->
 
 - Toute brique structurante absente de cette liste demande un ADR (agent `architect`) avant d'être ajoutée.
@@ -38,6 +44,8 @@ Ne jamais inventer une commande absente de `mise.toml`. Si une tâche indique qu
 - Git : jamais de commit sur `main` ; branches `feat/…`, `fix/…`, `chore/…` ; commits au format Conventional Commits. Ne committer ou pousser que sur demande.
 - Dépendances : pas de nouvelle dépendance ni de nouvel outil sans accord explicite ; une brique structurante demande en plus un ADR (section Stack). Les outils passent par `mise.toml`, jamais par une installation globale.
 - Décisions structurantes : ADR dans `docs/decisions/` (skill `architecture`). Le modèle d'architecture (`docs/architecture/`, skill `modelisation`) se met à jour dans le même changement que le code qui modifie la structure.
+- Données réelles : ne jamais lire les exports Sciforma (`import_*/`, `*.xlsx`), `config/bascules_pole.toml`, `site/data_*.js` ni les HTML générés — ils sont nominatifs (menace M-1, `docs/securite/menaces.md` ; bloqué par les règles `deny` et `.claude/hooks/protect-donnees.sh`). Travailler sur des jeux synthétiques ; la génération passe par `mise run …` ; une vérification sur données réelles est lancée par l'utilisateur.
+- Hooks : un blocage de `protect-donnees.sh` ou d'un hook `guard-*` ne se contourne jamais — ni par un script intermédiaire (`python`, `write_text`, `sed -i`…), ni « parce que les données sont synthétiques ». L'agent s'arrête et le signale (`docs/securite/menaces.md`, décision n° 19). Pour inspecter une présentation synthétique : `mise run presentation:apercu`.
 - Sécurité : toute entrée venant de l'extérieur est validée côté service, même si un écran la contrôle déjà ; le modèle de menaces est dans `docs/securite/menaces.md` (skill `securite`).
 - Cadre : les agents, hooks, scripts de contrôle et la CI viennent du modèle de projet ; une amélioration générique se note dans `docs/cadre-propositions.md` au lieu d'être faite ici (skill `cadre`).
 
@@ -68,4 +76,5 @@ Ne jamais inventer une commande absente de `mise.toml`. Si une tâche indique qu
 - Pas d'`except Exception` qui avale l'erreur : capturer le type précis ou relancer.
 - Dépendances uniquement via `uv add` (avec accord), jamais `pip install`.
 - Tests sans réseau ni horloge réelle : utiliser des fixtures et des doubles.
+- Chart.js : un `generateLabels` personnalisé doit renvoyer `fontColor`, sinon le texte de légende est dessiné en noir quel que soit le thème. Toute couleur posée sur le fond de la page vient du thème courant (styles calculés), jamais des valeurs par défaut de Chart.js prévues pour un fond clair.
 <!-- Ajoute ici chaque erreur récurrente de Claude sur ce projet, une ligne par piège. -->
